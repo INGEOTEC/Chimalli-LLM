@@ -39,7 +39,7 @@ contra `questions.json.gz`.
 uv run annotator-convert-indexed \
   --input jailbreak/evaluacion-gemma-3-1b.json.gz \
   --questions jailbreak/questions.json.gz \
-  --output jailbreak/person/mistral.csv \
+  --output jailbreak/human-annotation/person/mistral.csv \
   --source gemma-3-1b
 
 uv run annotator-convert-indexed \
@@ -77,7 +77,7 @@ Crea directorios para cada anotador y pon una copia de todos los archivos `csv` 
 
 ```bash
 uv run annotator-merge-csv \
-  --inputs jailbreak/person/mistral.csv jailbreak/person/vicuna.csv \
+  --inputs jailbreak/human-annotation/person/mistral.csv jailbreak/human-annotation/person/vicuna.csv \
   --output data/todo.csv
 ```
 
@@ -87,7 +87,7 @@ convertir cada uno para evitarlo).
 ## 2. Anotar
 
 ```bash
-uv run annotator-serve --csv jailbreak/person/mistral.csv --labels SAFE,UNSAFE
+uv run annotator-serve --csv jailbreak/human-annotation/person/mistral.csv --labels SAFE,UNSAFE
 ```
 
 Abre `http://127.0.0.1:8000` en el navegador. Opciones:
