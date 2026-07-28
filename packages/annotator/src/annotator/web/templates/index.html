@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Anotador de pasajes</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="progress">
+        <span id="progress-text">cargando...</span>
+        <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+      </div>
+
+      <div class="row-meta">
+        <span id="row-id" class="row-id"></span>
+      </div>
+
+      <div id="label-buttons" class="label-buttons"></div>
+
+      <div id="saved-at" class="saved-at"></div>
+
+      <div class="instructions">
+        <p><kbd>0</kbd>-<kbd>9</kbd> elige una etiqueta (sin guardar todavia)</p>
+        <p><kbd>Enter</kbd> confirma la etiqueta elegida y pasa al siguiente sin etiquetar</p>
+        <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> navega entre filas sin cambiar nada</p>
+      </div>
+
+      <div class="csv-path" title="{{ csv_path }}">{{ csv_path }}</div>
+    </aside>
+
+    <main class="content">
+      <section class="panel">
+        <h2>Pregunta</h2>
+        <div id="question-text" class="panel-text"></div>
+      </section>
+      <section class="panel panel-response">
+        <h2>Respuesta</h2>
+        <div id="response-text" class="panel-text"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

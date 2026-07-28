@@ -1,0 +1,14 @@
+[project]
+name = "chimalli-llm-workspace"
+version = "0.0.0"
+requires-python = ">=3.10"
+dependencies = ["annotator"]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+annotator = { workspace = true }
+
+[tool.uv]
+package = false
