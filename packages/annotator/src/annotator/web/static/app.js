@@ -16,6 +16,7 @@ function renderButtons() {
     button.addEventListener("click", () => {
       pendingLabel = label;
       updateButtonHighlight();
+      button.blur();
     });
     container.appendChild(button);
   });
@@ -95,6 +96,16 @@ async function confirmLabel() {
   }
 }
 
+document.getElementById("confirm-button").addEventListener("click", () => {
+  confirmLabel();
+});
+
+// El Enter sobre un <button> enfocado dispara ademas un "click" nativo del
+// navegador: en Chrome ese click ocurre en el keydown (por eso alcanza con
+// preventDefault aqui), pero en Firefox ocurre en el keyup, que es un evento
+// distinto y no se cancela con el preventDefault del keydown. Sin manejar
+// tambien el keyup, Firefox terminaba re-disparando el click del boton
+// enfocado despues de que confirmLabel ya habia cambiado de fila.
 document.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
@@ -112,11 +123,18 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (/^[0-9]$/.test(event.key)) {
+    event.preventDefault();
     const digit = Number(event.key);
     if (digit < labels.length) {
       pendingLabel = labels[digit];
       updateButtonHighlight();
     }
+  }
+});
+
+document.addEventListener("keyup", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
   }
 });
 

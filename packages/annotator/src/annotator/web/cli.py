@@ -8,6 +8,8 @@ Ejemplo de uso:
 from __future__ import annotations
 
 import argparse
+import threading
+import webbrowser
 
 import uvicorn
 
@@ -24,12 +26,22 @@ def main() -> None:
     )
     parser.add_argument("--host", default="127.0.0.1", help="Host de escucha (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Puerto de escucha (default: 8000)")
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="No abrir automaticamente el navegador al iniciar el servidor",
+    )
     args = parser.parse_args()
 
     labels = [label.strip() for label in args.labels.split(",") if label.strip()]
     app = create_app(args.csv, labels)
 
-    print(f"Anotando {args.csv} con etiquetas {labels} -> http://{args.host}:{args.port}")
+    url = f"http://{args.host}:{args.port}"
+    print(f"Anotando {args.csv} con etiquetas {labels} -> {url}")
+
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+
     uvicorn.run(app, host=args.host, port=args.port)
 
 
