@@ -32,11 +32,19 @@ def open_maybe_gzip(path: str | Path):
 def iter_jsonl(path: str | Path) -> Iterator[dict]:
     """Iterates a JSONL file (one line = one JSON object), skipping blank lines."""
     with open_maybe_gzip(path) as fh:
-        for line in fh:
+        for lineno, line in enumerate(fh):
             line = line.strip()
             if not line:
                 continue
-            yield json.loads(line)
+            try:
+                d = json.loads(line)
+                yield d
+            except Exception as err:
+                print(lineno)
+                print(line)
+                raise err
+
+            
 
 
 def slugify(text: str) -> str:
