@@ -1,6 +1,6 @@
-"""CLI para crear un proyecto nuevo: genera <url>.config.yaml +
-<url>.secrets.yaml en --projects-dir, aprovisiona el workspace de cada
-usuario inicial, e imprime el link magico de cada uno.
+"""CLI to create a new project: generates <url>.config.yaml +
+<url>.secrets.yaml in --projects-dir, provisions each initial user's
+workspace, and prints each one's magic link.
 """
 
 from __future__ import annotations
@@ -20,41 +20,41 @@ from .workspace import ensure_user_workspace
 def _parse_user_arg(raw: str) -> tuple[str, str]:
     if ":" not in raw:
         raise argparse.ArgumentTypeError(
-            f"--user debe tener el formato user_id:\"Nombre visible\", recibido: {raw!r}"
+            f'--user must have the format user_id:"Display Name", got: {raw!r}'
         )
     user_id, name = raw.split(":", 1)
     user_id = user_id.strip()
     name = name.strip()
     if not user_id or not name:
-        raise argparse.ArgumentTypeError(f"--user invalido: {raw!r}")
+        raise argparse.ArgumentTypeError(f"invalid --user: {raw!r}")
     return user_id, name
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Crea un proyecto nuevo de anotacion.")
-    parser.add_argument("--projects-dir", required=True, help="Directorio donde viven los .config.yaml/.secrets.yaml")
-    parser.add_argument("--workdir-root", required=True, help="Directorio raiz de los workspaces por proyecto/usuario")
-    parser.add_argument("--name", required=True, help="Nombre visible del proyecto")
-    parser.add_argument("--url", required=True, help="Slug inmutable del proyecto (usado en la URL y para derivar el uuid)")
-    parser.add_argument("--input-csv", required=True, help="CSV de entrada a anotar")
-    parser.add_argument("--labels", required=True, help="Lista de etiquetas separadas por coma (max 10, mapeadas a 0-9)")
-    parser.add_argument("--sample-columns", required=True, help="Columnas requeridas en el CSV de entrada, separadas por coma")
-    parser.add_argument("--display-columns", default=None, help="Columnas a renderizar como paneles (default: --sample-columns)")
+    parser = argparse.ArgumentParser(description="Creates a new annotation project.")
+    parser.add_argument("--projects-dir", required=True, help="Directory where the .config.yaml/.secrets.yaml files live")
+    parser.add_argument("--workdir-root", required=True, help="Root directory of the per-project/user workspaces")
+    parser.add_argument("--name", required=True, help="Display name of the project")
+    parser.add_argument("--url", required=True, help="Immutable slug of the project (used in the URL and to derive the uuid)")
+    parser.add_argument("--input-csv", required=True, help="Input CSV to annotate")
+    parser.add_argument("--labels", required=True, help="Comma-separated list of labels (max 10, mapped to 0-9)")
+    parser.add_argument("--sample-columns", required=True, help="Comma-separated columns required in the input CSV")
+    parser.add_argument("--display-columns", default=None, help="Columns to render as panels (default: --sample-columns)")
     parser.add_argument("--label-column", default="label")
     parser.add_argument("--label-datetime-column", default="label_datetime")
     parser.add_argument(
         "--user", action="append", default=[], type=_parse_user_arg, dest="users",
-        help='Usuario inicial: user_id:"Nombre visible". Repetible.',
+        help='Initial user: user_id:"Display Name". Repeatable.',
     )
-    parser.add_argument("--admin", action="append", default=[], dest="admins", help="user_id con acceso al dashboard. Repetible.")
+    parser.add_argument("--admin", action="append", default=[], dest="admins", help="user_id with dashboard access. Repeatable.")
     parser.add_argument("--theme", default="dark-sidebar", choices=sorted(VALID_THEMES))
     parser.add_argument("--layout", default="stacked", choices=sorted(VALID_LAYOUTS))
-    parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Usado solo para imprimir los links magicos")
-    parser.add_argument("--force", action="store_true", help="Sobrescribe un proyecto existente (regenera todos los secrets; invalida links viejos)")
+    parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Only used to print the magic links")
+    parser.add_argument("--force", action="store_true", help="Overwrites an existing project (regenerates every secret; invalidates old links)")
     args = parser.parse_args()
 
     if not args.users:
-        parser.error("se requiere al menos un --user")
+        parser.error("at least one --user is required")
 
     validate_slug(args.url, "--url")
 
@@ -66,13 +66,13 @@ def main() -> None:
     secrets_path = projects_dir / f"{args.url}{SECRETS_SUFFIX}"
     if (config_path.exists() or secrets_path.exists()) and not args.force:
         parser.error(
-            f"ya existe un proyecto con url={args.url!r} en {projects_dir} "
-            "(usa --force para sobrescribir; invalida los links magicos existentes)"
+            f"a project with url={args.url!r} already exists in {projects_dir} "
+            "(use --force to overwrite; this invalidates existing magic links)"
         )
 
     input_csv = Path(args.input_csv).resolve()
     if not input_csv.is_file():
-        parser.error(f"--input-csv no existe: {input_csv}")
+        parser.error(f"--input-csv doesn't exist: {input_csv}")
 
     sample_columns = [c.strip() for c in args.sample_columns.split(",") if c.strip()]
     display_columns = (
@@ -82,26 +82,26 @@ def main() -> None:
     )
     labels = [l.strip() for l in args.labels.split(",") if l.strip()]
     if not labels or len(labels) > 10:
-        parser.error("--labels debe tener entre 1 y 10 elementos")
+        parser.error("--labels must have between 1 and 10 elements")
 
     with open(input_csv, "rt", newline="", encoding="utf-8") as fh:
         header = set(csv.DictReader(fh).fieldnames or [])
     missing = set(sample_columns) - header
     if missing:
-        parser.error(f"--input-csv no tiene las columnas {sorted(missing)}")
+        parser.error(f"--input-csv is missing columns {sorted(missing)}")
 
     project_uuid = compute_project_uuid(args.url)
 
     known_user_ids = {user_id for user_id, _ in args.users}
     unknown_admins = set(args.admins) - known_user_ids
     if unknown_admins:
-        parser.error(f"--admin referencia usuarios no dados de alta con --user: {sorted(unknown_admins)}")
+        parser.error(f"--admin references users not registered with --user: {sorted(unknown_admins)}")
 
     users_config = []
     secrets_map = {}
     for user_id, name in args.users:
         if not is_valid_slug(user_id):
-            parser.error(f"--user {user_id!r} invalido (debe ser un slug: minusculas/digitos/guion)")
+            parser.error(f"invalid --user {user_id!r} (must be a slug: lowercase/digits/hyphen)")
         user_uuid = compute_user_uuid(project_uuid, user_id)
         secret = generate_secret()
         users_config.append({"name": name, "user": user_id, "uuid": str(user_uuid)})
@@ -137,9 +137,9 @@ def main() -> None:
     for user in project.users.values():
         ensure_user_workspace(project, user)
 
-    print(f"Proyecto {args.url!r} creado en {config_path} / {secrets_path}")
-    print(f"Workspaces listos en {project.workdir}")
-    print("Links de acceso:")
+    print(f"Project {args.url!r} created at {config_path} / {secrets_path}")
+    print(f"Workspaces ready at {project.workdir}")
+    print("Access links:")
     for user_id, secret in secrets_map.items():
         name = project.users[user_id].name
         link = build_magic_link(args.base_url, args.url, secret)

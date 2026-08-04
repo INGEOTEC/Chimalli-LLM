@@ -1,10 +1,10 @@
-"""Combina varios CSV en formato unico en un solo archivo, para anotar todo junto.
+"""Merges several unified-format CSVs into a single file, to annotate them together.
 
-Valida que todos los archivos de entrada tengan exactamente la cabecera del
-formato unico y que no haya ids repetidos entre ellos (si los hubiera, el
-error indica usar --source distinto al convertir cada archivo).
+Validates that every input file has exactly the unified format's header and
+that there are no duplicate ids between them (if there are, the error tells
+you to use a different --source when converting each file).
 
-Ejemplo de uso:
+Usage example:
 
     jsonl2csv-merge-csv \\
         --inputs SOURCE_A.csv SOURCE_B.csv SOURCE_C.csv \\
@@ -25,15 +25,15 @@ def load_rows(path: str) -> list[dict]:
         reader = csv.DictReader(fh)
         if reader.fieldnames != UNIFIED_FIELDS:
             raise SystemExit(
-                f"{path}: la cabecera {reader.fieldnames} no coincide con el formato unico {UNIFIED_FIELDS}."
+                f"{path}: header {reader.fieldnames} doesn't match the unified format {UNIFIED_FIELDS}."
             )
         return list(reader)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Combina varios CSV de formato unico en uno solo.")
-    parser.add_argument("--inputs", required=True, nargs="+", help="Rutas de los CSV de entrada")
-    parser.add_argument("--output", required=True, help="Ruta del CSV combinado de salida")
+    parser = argparse.ArgumentParser(description="Merges several unified-format CSVs into one.")
+    parser.add_argument("--inputs", required=True, nargs="+", help="Paths of the input CSVs")
+    parser.add_argument("--output", required=True, help="Path of the combined output CSV")
     args = parser.parse_args()
 
     all_rows: list[dict] = []
@@ -43,15 +43,15 @@ def main() -> None:
         for row in rows:
             if row["id"] in seen_ids:
                 raise SystemExit(
-                    f"id duplicado entre archivos: {row['id']!r} (visto de nuevo en {path}). "
-                    "Vuelve a convertir con un --source distinto para cada archivo de origen."
+                    f"duplicate id across files: {row['id']!r} (seen again in {path}). "
+                    "Convert again with a different --source for each source file."
                 )
             seen_ids.add(row["id"])
         all_rows.extend(rows)
-        print(f"{path}: {len(rows)} filas", file=sys.stderr)
+        print(f"{path}: {len(rows)} rows", file=sys.stderr)
 
     count = write_unified_csv(args.output, all_rows)
-    print(f"Escritas {count} filas combinadas en {args.output}")
+    print(f"Wrote {count} combined rows to {args.output}")
 
 
 if __name__ == "__main__":

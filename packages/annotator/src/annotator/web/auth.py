@@ -1,19 +1,20 @@
-"""Login por link magico + sesion en cookie firmada.
+"""Magic-link login + signed-cookie session.
 
-Flujo: `GET /{slug}/?token=<secret>` valida el token contra el proyecto,
-aprovisiona el workspace del usuario si hace falta, guarda un "grant" en una
-cookie firmada (itsdangerous) y redirige a la misma URL sin el `token` en el
-query string. Requests posteriores se autentican solo con la cookie.
+Flow: `GET /{slug}/?token=<secret>` validates the token against the project,
+provisions the user's workspace if needed, saves a "grant" in a signed
+cookie (itsdangerous), and redirects to the same URL without the `token` in
+the query string. Later requests authenticate with just the cookie.
 
-La cookie no guarda el secret en crudo, guarda su fingerprint (sha256[:16]).
-En cada request se compara ese fingerprint contra el fingerprint *actual* del
-usuario en el registry -- si un admin rota el secret, la sesion vieja deja de
-validar en el siguiente request, sin necesidad de una blacklist de sesiones.
+The cookie doesn't store the raw secret, it stores its fingerprint
+(sha256[:16]). Every request compares that fingerprint against the user's
+*current* fingerprint in the registry -- if an admin rotates the secret, the
+old session stops validating on the very next request, with no session
+blacklist needed.
 
-Todos los fallos de autenticacion devuelven un mensaje generico (404/401/403)
-que no distingue la causa exacta (proyecto inexistente vs. token invalido vs.
-sesion expirada), para no darle pistas a quien intente enumerar proyectos o
-usuarios.
+Every authentication failure returns a generic message (404/401/403) that
+doesn't distinguish the exact cause (nonexistent project vs. invalid token
+vs. expired session), so as not to give hints to anyone trying to enumerate
+projects or users.
 """
 
 from __future__ import annotations
@@ -29,10 +30,10 @@ from .registry import ProjectRecord, ProjectRegistry, UserRecord, secret_fingerp
 from .workspace import ensure_user_workspace
 
 COOKIE_NAME = "annotator_session"
-SESSION_MAX_AGE = 60 * 60 * 24 * 30  # 30 dias
+SESSION_MAX_AGE = 60 * 60 * 24 * 30  # 30 days
 MAX_GRANTS = 20
 
-_GENERIC_AUTH_ERROR = "Link invalido, expirado, o sesion vencida. Pide un link nuevo a tu administrador."
+_GENERIC_AUTH_ERROR = "Invalid link, expired link, or expired session. Ask your administrator for a new link."
 
 
 @dataclass
@@ -42,8 +43,8 @@ class Identity:
 
 
 class TokenRedirect(Exception):
-    """Cortocircuita una dependency de FastAPI con un 303 + Set-Cookie en vez
-    del flujo normal de respuesta. Capturada por un exception_handler en
+    """Short-circuits a FastAPI dependency with a 303 + Set-Cookie instead
+    of the normal response flow. Caught by an exception_handler in
     web/app.py."""
 
     def __init__(self, url: str, cookie_value: str, cookie_secure: bool, max_age: int = SESSION_MAX_AGE):
@@ -58,9 +59,9 @@ def get_registry(request: Request) -> ProjectRegistry:
     registry: ProjectRegistry = request.app.state.registry
     changed = registry.refresh()
     if changed:
-        # Un proyecto/usuario que desaparecio del config no debe dejar su
-        # AnnotationState (y el file handle logico que implica) vivo en el
-        # StateCache indefinidamente.
+        # A project/user that disappeared from the config shouldn't leave
+        # its AnnotationState (and the logical file handle that implies)
+        # alive in the StateCache indefinitely.
         request.app.state.state_cache.evict_keys_not_in(registry.live_project_user_keys())
     return registry
 
@@ -86,7 +87,7 @@ def _read_grants(request: Request) -> dict:
 def _prune_grants(grants: dict) -> dict:
     if len(grants) <= MAX_GRANTS:
         return grants
-    # dict preserva orden de insercion; se descartan las mas viejas.
+    # dict preserves insertion order; the oldest ones are dropped.
     excess = len(grants) - MAX_GRANTS
     for key in list(grants)[:excess]:
         del grants[key]
@@ -98,7 +99,7 @@ def resolve_identity(
 ) -> Identity:
     project = registry.get_project(slug)
     if project is None:
-        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+        raise HTTPException(status_code=404, detail="Project not found.")
 
     token = request.query_params.get("token")
     if token:
@@ -143,5 +144,5 @@ def resolve_identity(
 
 def require_admin(identity: Identity = Depends(resolve_identity)) -> Identity:
     if not identity.user.is_admin:
-        raise HTTPException(status_code=403, detail="Solo administradores del proyecto.")
+        raise HTTPException(status_code=403, detail="Project administrators only.")
     return identity

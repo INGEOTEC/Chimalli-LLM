@@ -1,7 +1,7 @@
-"""Auto-provisioning del workspace de un usuario: crea su CSV privado (copia
-completa del dataset de entrada del proyecto, con columnas de label
-aseguradas) la primera vez que hace falta -- ya sea en `annotator-init` o en
-el primer login exitoso de un usuario agregado despues al config.yaml.
+"""Auto-provisioning of a user's workspace: creates their private CSV (a
+full copy of the project's input dataset, with label columns ensured) the
+first time it's needed -- either during `annotator-init` or on the first
+successful login of a user added later to config.yaml.
 """
 
 from __future__ import annotations
@@ -17,10 +17,10 @@ _provision_lock = threading.Lock()
 
 
 def ensure_user_workspace(project: ProjectRecord, user: UserRecord) -> Path:
-    """Idempotente: si user.data_csv ya existe, no hace nada (solo un
-    Path.exists()). Si no, copia project.input_csv agregando
-    label_column/label_datetime_column si faltan, con escritura atomica
-    (tmp + os.replace, mismo patron que web/state.py)."""
+    """Idempotent: if user.data_csv already exists, does nothing (just a
+    Path.exists()). Otherwise, copies project.input_csv adding
+    label_column/label_datetime_column if missing, with an atomic write
+    (tmp + os.replace, same pattern as web/state.py)."""
     if user.data_csv.exists():
         return user.data_csv
 
@@ -38,7 +38,7 @@ def ensure_user_workspace(project: ProjectRecord, user: UserRecord) -> Path:
         missing = set(project.sample_columns) - set(fieldnames)
         if missing:
             raise ValueError(
-                f"{project.input_csv}: faltan columnas obligatorias {sorted(missing)}"
+                f"{project.input_csv}: missing required columns {sorted(missing)}"
             )
 
         for extra in (project.label_column, project.label_datetime_column):

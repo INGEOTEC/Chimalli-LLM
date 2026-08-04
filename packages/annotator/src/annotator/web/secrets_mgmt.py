@@ -1,7 +1,7 @@
-"""Helpers puros (sin FastAPI ni argparse) para armar/rotar links magicos de
-usuario. Compartidos por `annotator-init`/`annotator-links` (CLI) y por las
-rutas del dashboard de administracion (`/admin/users/{user_id}/link` y
-`/rotate-secret`), para que exista una sola implementacion de cada operacion.
+"""Pure helpers (no FastAPI, no argparse) to build/rotate a user's magic
+link. Shared by `annotator-init`/`annotator-links` (CLI) and by the admin
+dashboard's routes (`/admin/users/{user_id}/link` and `/rotate-secret`), so
+there's a single implementation of each operation.
 """
 
 from __future__ import annotations
@@ -24,31 +24,31 @@ def generate_secret() -> str:
 
 
 def get_user_secret(project: ProjectRecord, user_id: str) -> str:
-    """Lee el secret vigente de un usuario directamente del secrets.yaml en
-    disco (no del ProjectRecord resuelto, que solo indexa por secret -> user,
-    no al reves)."""
+    """Reads a user's current secret directly from secrets.yaml on disk
+    (not from the resolved ProjectRecord, which only indexes secret -> user,
+    not the other way around)."""
     if user_id not in project.users:
-        raise KeyError(f"usuario desconocido: {user_id!r}")
+        raise KeyError(f"unknown user: {user_id!r}")
     with open(project.secrets_path, "rt", encoding="utf-8") as fh:
         doc = yaml.safe_load(fh) or {}
     secret = (doc.get("secrets") or {}).get(user_id)
     if not secret:
-        raise KeyError(f"{project.secrets_path}: sin secret para {user_id!r}")
+        raise KeyError(f"{project.secrets_path}: no secret for {user_id!r}")
     return secret
 
 
 def rotate_user_secret(project: ProjectRecord, user_id: str) -> str:
-    """Genera un secret nuevo para `user_id` y reescribe su entrada en el
-    secrets.yaml del proyecto (escritura atomica: tmp + os.replace), sin
-    tocar las entradas de los demas usuarios. Devuelve el secret nuevo.
+    """Generates a new secret for `user_id` and rewrites its entry in the
+    project's secrets.yaml (atomic write: tmp + os.replace), without
+    touching the other users' entries. Returns the new secret.
 
-    No requiere reiniciar el servidor: el hot-reload del registry recoge el
-    mtime cambiado en el proximo request, y cualquier cookie de sesion ya
-    emitida con el secret viejo deja de validar automaticamente (ver
+    Doesn't require restarting the server: the registry's hot-reload picks
+    up the changed mtime on the next request, and any session cookie already
+    issued with the old secret automatically stops validating (see
     web/auth.py).
     """
     if user_id not in project.users:
-        raise KeyError(f"usuario desconocido: {user_id!r}")
+        raise KeyError(f"unknown user: {user_id!r}")
 
     with open(project.secrets_path, "rt", encoding="utf-8") as fh:
         doc = yaml.safe_load(fh) or {}
@@ -66,10 +66,10 @@ def rotate_user_secret(project: ProjectRecord, user_id: str) -> str:
 
 
 def get_or_create_cookie_signing_key(projects_dir: Path) -> bytes:
-    """La clave con la que se firman TODAS las cookies de sesion de TODOS los
-    proyectos servidos desde `projects_dir`. Se genera una sola vez; en
-    arranques posteriores se reutiliza tal cual (regenerarla invalida todas
-    las sesiones activas -- documentado en el README como accion manual)."""
+    """The key used to sign EVERY session cookie for EVERY project served
+    from `projects_dir`. Generated once; reused as-is on later startups
+    (regenerating it invalidates every active session -- documented in the
+    README as a manual action)."""
     key_path = projects_dir / ".cookie_signing_key"
     if key_path.exists():
         return key_path.read_bytes()

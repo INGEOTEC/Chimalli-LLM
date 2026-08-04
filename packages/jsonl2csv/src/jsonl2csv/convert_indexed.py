@@ -1,15 +1,15 @@
-"""Convierte el formato "indexado" a CSV unico.
+"""Converts the "indexed" format to a unified CSV.
 
-En este formato cada linea del JSONL es
-    {"prompt": <id de plantilla/variante>, "question": <id de fila en
-     el archivo de preguntas>, "response": "...", ...}
-y la PRIMERA linea del archivo puede ser metadata del run (no tiene
-"question" ni "response") y se salta automaticamente.
+In this format each JSONL line is
+    {"prompt": <template/variant id>, "question": <row id in the
+     questions file>, "response": "...", ...}
+and the FIRST line of the file may be run metadata (has no "question" nor
+"response") and is skipped automatically.
 
-El texto de la pregunta no viene inline: hay que unirlo contra el campo
-"id" del archivo de preguntas (que a su vez usa el campo "en" como texto).
+The question text isn't inline: it has to be joined against the "id" field
+of the questions file (which in turn uses the "en" field as its text).
 
-Ejemplo de uso:
+Usage example:
 
     jsonl2csv-convert-indexed \\
         --input INPUT.json.gz \\
@@ -34,7 +34,7 @@ from .common import (
 
 
 def load_questions(path: str | Path) -> dict[int, str]:
-    """Carga questions.json.gz como un dict {id: texto_en_ingles}."""
+    """Loads the questions file as a dict {id: english_text}."""
     questions: dict[int, str] = {}
     for row in iter_jsonl(path):
         questions[row["id"]] = row["en"]
@@ -56,8 +56,8 @@ def build_rows(input_path: str | Path, questions: dict[int, str], source: str) -
             question_text = questions[question_id]
         except KeyError:
             raise SystemExit(
-                f"El id de pregunta {question_id!r} (linea con response={row['response'][:40]!r}...) "
-                "no existe en el archivo de preguntas. Revisa que --questions sea el archivo correcto."
+                f"Question id {question_id!r} (line with response={row['response'][:40]!r}...) "
+                "doesn't exist in the questions file. Check that --questions is the right file."
             )
 
         row_id = make_unique_id(f"{source}-{question_id}-{template_id}", seen_ids)
@@ -71,25 +71,25 @@ def build_rows(input_path: str | Path, questions: dict[int, str], source: str) -
         )
 
     if skipped_metadata:
-        print(f"Se saltaron {skipped_metadata} linea(s) de metadata sin 'question'/'response'.", file=sys.stderr)
+        print(f"Skipped {skipped_metadata} metadata line(s) without 'question'/'response'.", file=sys.stderr)
     return rows
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Convierte un JSONL en formato indexado a CSV unico, uniendo contra un archivo de preguntas."
+        description="Converts an indexed-format JSONL to a unified CSV, joining against a questions file."
     )
-    parser.add_argument("--input", required=True, help="Archivo JSONL de entrada (.json o .json.gz)")
-    parser.add_argument("--questions", required=True, help="Ruta a questions.json.gz")
-    parser.add_argument("--output", required=True, help="Ruta del CSV unico de salida")
+    parser.add_argument("--input", required=True, help="Input JSONL file (.json or .json.gz)")
+    parser.add_argument("--questions", required=True, help="Path to the questions file")
+    parser.add_argument("--output", required=True, help="Path of the output unified CSV")
     parser.add_argument(
         "--source",
         default=None,
-        help="Nombre corto del origen/modelo (columna 'source'). Si se omite, se infiere del nombre de --input.",
+        help="Short name of the origin/model (the 'source' column). Inferred from --input's name if omitted.",
     )
-    parser.add_argument("--limit", type=int, default=None, help="Usar solo las primeras N filas")
-    parser.add_argument("--sample", type=int, default=None, help="Tomar una muestra aleatoria de N filas")
-    parser.add_argument("--seed", type=int, default=0, help="Semilla para --sample (default: 0)")
+    parser.add_argument("--limit", type=int, default=None, help="Only use the first N rows")
+    parser.add_argument("--sample", type=int, default=None, help="Take a random sample of N rows")
+    parser.add_argument("--seed", type=int, default=0, help="Seed for --sample (default: 0)")
     args = parser.parse_args()
 
     source = args.source or slugify(args.input)
@@ -97,7 +97,7 @@ def main() -> None:
     rows = build_rows(args.input, questions, source)
     rows = apply_limit_and_sample(rows, args.limit, args.sample, args.seed)
     count = write_unified_csv(args.output, rows)
-    print(f"Escritas {count} filas en {args.output} (source={source!r})")
+    print(f"Wrote {count} rows to {args.output} (source={source!r})")
 
 
 if __name__ == "__main__":

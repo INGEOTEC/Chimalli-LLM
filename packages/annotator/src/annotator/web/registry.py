@@ -1,11 +1,12 @@
-"""Registro de proyectos: carga/valida los pares <slug>.config.yaml +
-<slug>.secrets.yaml de --projects-dir, y expone lookups baratos por slug/uuid.
+"""Project registry: loads/validates the <slug>.config.yaml +
+<slug>.secrets.yaml pairs from --projects-dir, and exposes cheap lookups by
+slug/uuid.
 
-`ProjectRegistry.refresh()` se llama al principio de cada request (ver
-web/auth.py); hace un scandir barato de --projects-dir y solo re-parsea los
-pares cuyo mtime cambio desde el ultimo refresh. El swap del diccionario vivo
-es atomico bajo un lock corto; el parseo/validacion YAML nunca ocurre dentro
-del lock.
+`ProjectRegistry.refresh()` is called at the start of every request (see
+web/auth.py); it does a cheap scandir of --projects-dir and only re-parses
+the pairs whose mtime changed since the last refresh. Swapping the live
+dict is atomic under a short lock; YAML parsing/validation never happens
+inside the lock.
 """
 
 from __future__ import annotations
@@ -79,42 +80,42 @@ class ProjectRecord:
 
 
 class ProjectConfigError(ValueError):
-    """Config/secrets invalidos -- el proyecto entero no se monta."""
+    """Invalid config/secrets -- the whole project doesn't get mounted."""
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
     with open(path, "rt", encoding="utf-8") as fh:
         data = yaml.safe_load(fh)
     if not isinstance(data, dict):
-        raise ProjectConfigError(f"{path}: el YAML raiz debe ser un mapeo")
+        raise ProjectConfigError(f"{path}: the YAML root must be a mapping")
     return data
 
 
 def load_project(
     config_path: Path, secrets_path: Path, workdir_root: Path
 ) -> ProjectRecord:
-    """Carga y valida un par config/secrets. Levanta ProjectConfigError si el
-    proyecto entero debe rechazarse (uuid de proyecto invalido, secrets no
-    corresponden, url/slugs invalidos). Usuarios individuales con uuid
-    invalido se descartan con un warning, no tumban el proyecto completo.
+    """Loads and validates a config/secrets pair. Raises ProjectConfigError
+    if the whole project must be rejected (invalid project uuid, secrets
+    don't match, invalid url/slugs). Individual users with an invalid uuid
+    are dropped with a warning, they don't bring down the whole project.
     """
     config = _load_yaml(config_path)
     secrets_doc = _load_yaml(secrets_path)
 
     url = config.get("url")
     if not url or not is_valid_slug(url):
-        raise ProjectConfigError(f"{config_path}: 'url' invalido o ausente: {url!r}")
+        raise ProjectConfigError(f"{config_path}: invalid or missing 'url': {url!r}")
 
     expected_project_uuid = compute_project_uuid(url)
     config_uuid_raw = config.get("uuid")
     try:
         config_uuid = uuid_mod.UUID(str(config_uuid_raw))
     except (ValueError, TypeError, AttributeError) as exc:
-        raise ProjectConfigError(f"{config_path}: 'uuid' invalido: {config_uuid_raw!r}") from exc
+        raise ProjectConfigError(f"{config_path}: invalid 'uuid': {config_uuid_raw!r}") from exc
     if config_uuid != expected_project_uuid:
         raise ProjectConfigError(
-            f"{config_path}: uuid no coincide con uuid5(url={url!r}) esperado "
-            f"({expected_project_uuid}); config corrupto o editado a mano."
+            f"{config_path}: uuid doesn't match the expected uuid5(url={url!r}) "
+            f"({expected_project_uuid}); config is corrupted or was hand-edited."
         )
 
     secrets_project_uuid_raw = secrets_doc.get("project_uuid")
@@ -122,32 +123,32 @@ def load_project(
         secrets_project_uuid = uuid_mod.UUID(str(secrets_project_uuid_raw))
     except (ValueError, TypeError, AttributeError) as exc:
         raise ProjectConfigError(
-            f"{secrets_path}: 'project_uuid' invalido: {secrets_project_uuid_raw!r}"
+            f"{secrets_path}: invalid 'project_uuid': {secrets_project_uuid_raw!r}"
         ) from exc
     if secrets_project_uuid != expected_project_uuid:
         raise ProjectConfigError(
-            f"{secrets_path}: project_uuid no coincide con el de {config_path}; "
-            "es el secrets.yaml de otro proyecto?"
+            f"{secrets_path}: project_uuid doesn't match {config_path}'s; "
+            "is this the secrets.yaml of a different project?"
         )
 
     secrets_map = secrets_doc.get("secrets") or {}
     if not isinstance(secrets_map, dict):
-        raise ProjectConfigError(f"{secrets_path}: 'secrets' debe ser un mapeo user -> token")
+        raise ProjectConfigError(f"{secrets_path}: 'secrets' must be a user -> token mapping")
 
     dataset = config.get("dataset") or {}
     input_csv = dataset.get("input_csv")
     if not input_csv:
-        raise ProjectConfigError(f"{config_path}: falta dataset.input_csv")
+        raise ProjectConfigError(f"{config_path}: missing dataset.input_csv")
     sample_columns = list(dataset.get("sample_columns") or [])
     if not sample_columns:
-        raise ProjectConfigError(f"{config_path}: dataset.sample_columns no puede estar vacio")
+        raise ProjectConfigError(f"{config_path}: dataset.sample_columns cannot be empty")
     display_columns = list(dataset.get("display_columns") or sample_columns)
     label_column = dataset.get("label_column", "label")
     label_datetime_column = dataset.get("label_datetime_column", "label_datetime")
     labels = list(dataset.get("labels") or [])
     if not labels or len(labels) > 10:
         raise ProjectConfigError(
-            f"{config_path}: dataset.labels debe tener entre 1 y 10 elementos"
+            f"{config_path}: dataset.labels must have between 1 and 10 elements"
         )
     column_labels = dict(dataset.get("column_labels") or {})
     column_types = parse_column_types(dataset.get("column_types"))
@@ -155,18 +156,18 @@ def load_project(
         name = cfg.plugin if cfg.kind is HandlerKind.PLUGIN else cfg.kind.value
         if name not in HANDLER_REGISTRY:
             raise ProjectConfigError(
-                f"{config_path}: dataset.column_types.{col} referencia un handler "
-                f"desconocido: {name!r}"
+                f"{config_path}: dataset.column_types.{col} references an unknown "
+                f"handler: {name!r}"
             )
 
     ui = config.get("ui") or {}
     theme = ui.get("theme", DEFAULT_THEME)
     if theme not in VALID_THEMES:
-        logger.warning("%s: ui.theme desconocido (%r), usando %r", config_path, theme, DEFAULT_THEME)
+        logger.warning("%s: unknown ui.theme (%r), using %r", config_path, theme, DEFAULT_THEME)
         theme = DEFAULT_THEME
     layout = ui.get("layout", DEFAULT_LAYOUT)
     if layout not in VALID_LAYOUTS:
-        logger.warning("%s: ui.layout desconocido (%r), usando %r", config_path, layout, DEFAULT_LAYOUT)
+        logger.warning("%s: unknown ui.layout (%r), using %r", config_path, layout, DEFAULT_LAYOUT)
         layout = DEFAULT_LAYOUT
 
     admins_raw = set(config.get("admins") or [])
@@ -176,7 +177,7 @@ def load_project(
 
     raw_users = config.get("users") or []
     if not raw_users:
-        raise ProjectConfigError(f"{config_path}: 'users' no puede estar vacio")
+        raise ProjectConfigError(f"{config_path}: 'users' cannot be empty")
 
     users: dict[str, UserRecord] = {}
     users_by_uuid: dict[uuid_mod.UUID, UserRecord] = {}
@@ -188,26 +189,26 @@ def load_project(
         name = entry.get("name") or user_id
         uuid_raw = entry.get("uuid")
         if not user_id or not is_valid_slug(user_id):
-            logger.warning("%s: usuario con 'user' invalido, descartado: %r", config_path, user_id)
+            logger.warning("%s: user with invalid 'user', dropped: %r", config_path, user_id)
             continue
         expected_user_uuid = compute_user_uuid(expected_project_uuid, user_id)
         try:
             user_uuid = uuid_mod.UUID(str(uuid_raw))
         except (ValueError, TypeError, AttributeError):
             logger.warning(
-                "%s: usuario %r con uuid invalido (%r), descartado", config_path, user_id, uuid_raw
+                "%s: user %r has an invalid uuid (%r), dropped", config_path, user_id, uuid_raw
             )
             continue
         if user_uuid != expected_user_uuid:
             logger.warning(
-                "%s: usuario %r uuid no coincide con el esperado (%s != %s), descartado",
+                "%s: user %r uuid doesn't match the expected one (%s != %s), dropped",
                 config_path, user_id, user_uuid, expected_user_uuid,
             )
             continue
         secret = secrets_map.get(user_id)
         if not secret:
             logger.warning(
-                "%s: usuario %r no tiene secret en %s, descartado", config_path, user_id, secrets_path
+                "%s: user %r has no secret in %s, dropped", config_path, user_id, secrets_path
             )
             continue
 
@@ -226,11 +227,11 @@ def load_project(
         secret_fp_by_user[user_id] = secret_fingerprint(secret)
 
     if not users:
-        raise ProjectConfigError(f"{config_path}: ningun usuario valido tras la validacion")
+        raise ProjectConfigError(f"{config_path}: no valid users after validation")
 
     unknown_admins = admins_raw - set(users)
     if unknown_admins:
-        logger.warning("%s: admins desconocidos ignorados: %s", config_path, sorted(unknown_admins))
+        logger.warning("%s: ignoring unknown admins: %s", config_path, sorted(unknown_admins))
 
     return ProjectRecord(
         url=url,
@@ -267,12 +268,12 @@ class ProjectRegistry:
         self._mtimes: dict[str, tuple[float, float]] = {}
 
     def refresh(self) -> bool:
-        """Recarga los proyectos cuyo config/secrets cambio y desmonta los
-        que ya no tienen ambos archivos. Devuelve True si algo cambio (para
-        que el caller decida si vale la pena, por ejemplo, purgar caches
-        derivados como el StateCache de web/state.py)."""
+        """Reloads projects whose config/secrets changed and unmounts the
+        ones that no longer have both files. Returns True if anything
+        changed (so the caller can decide whether it's worth, for example,
+        purging derived caches like web/state.py's StateCache)."""
         if not self.projects_dir.is_dir():
-            logger.warning("projects_dir no existe: %s", self.projects_dir)
+            logger.warning("projects_dir doesn't exist: %s", self.projects_dir)
             return False
 
         pairs: dict[str, tuple[Path, Path]] = {}
@@ -309,9 +310,9 @@ class ProjectRegistry:
             try:
                 loaded[stem] = load_project(config_path, secrets_path, self.workdir_root)
             except ProjectConfigError as exc:
-                logger.error("proyecto %r no se monta: %s", stem, exc)
+                logger.error("project %r not mounted: %s", stem, exc)
             except Exception:
-                logger.exception("error inesperado cargando proyecto %r", stem)
+                logger.exception("unexpected error loading project %r", stem)
 
         with self._lock:
             for stem in removed_stems:
@@ -326,17 +327,17 @@ class ProjectRegistry:
                 self._projects[stem] = record
                 self._projects_by_uuid[record.uuid] = record
                 self._mtimes[stem] = new_mtimes[stem]
-            # Los stems que fallaron al cargar (ProjectConfigError) se dejan
-            # tal cual estaban (sirviendo la ultima version buena) si ya
-            # existian; si nunca cargaron, simplemente no aparecen en
+            # Stems that failed to load (ProjectConfigError) are left as
+            # they were (serving the last good version) if they already
+            # existed; if they never loaded, they simply don't appear in
             # self._projects.
 
         return True
 
     def live_project_user_keys(self) -> set[tuple[uuid_mod.UUID, uuid_mod.UUID]]:
-        """(project.uuid, user.uuid) de todo lo que esta montado ahora mismo.
-        Usado por el StateCache para evictar entradas de proyectos/usuarios
-        que ya desaparecieron del config."""
+        """(project.uuid, user.uuid) for everything mounted right now.
+        Used by StateCache to evict entries for projects/users that already
+        disappeared from the config."""
         with self._lock:
             return {
                 (project.uuid, user.uuid)

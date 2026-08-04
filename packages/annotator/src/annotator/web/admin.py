@@ -1,8 +1,8 @@
-"""Agregacion de progreso y acuerdo entre anotadores para el dashboard de
-administracion. No hay una columna de label compartida: cada anotador tiene
-su propia copia privada y completa del CSV (ver web/workspace.py), asi que
-"el overlap hasta ahora" se calcula por interseccion de indices de fila entre
-los CSV de cada usuario, no por una tabla central de labels.
+"""Progress and inter-annotator agreement aggregation for the admin
+dashboard. There's no shared label column: each annotator has their own
+private, full copy of the CSV (see web/workspace.py), so "the overlap so
+far" is computed by intersecting row indices across each user's CSV, not
+from a central labels table.
 """
 
 from __future__ import annotations
@@ -15,14 +15,14 @@ from .registry import ProjectRecord
 
 
 def load_labels_by_user(project: ProjectRecord) -> dict[str, dict[int, str]]:
-    """user_id -> {indice_de_fila: label}, solo filas ya etiquetadas.
+    """user_id -> {row_index: label}, only already-labeled rows.
 
-    Se usa el indice de fila (no una columna 'id') como identificador comun
-    entre los CSV de los distintos usuarios: todos parten de una copia
-    identica y en el mismo orden de project.input_csv (ver
-    web/workspace.py:ensure_user_workspace), asi que la fila i siempre es
-    "la misma fila" en cualquier copia -- sin exigir que el dataset de
-    entrada tenga una columna id.
+    The row index (not an 'id' column) is used as the identifier shared
+    across the different users' CSVs: they all start from an identical copy,
+    in the same order, of project.input_csv (see
+    web/workspace.py:ensure_user_workspace), so row i is always "the same
+    row" in any copy -- without requiring the input dataset to have an id
+    column.
     """
     result: dict[str, dict[int, str]] = {}
     for user_id, path in project.list_annotator_csvs().items():
@@ -133,8 +133,8 @@ def compute_stats(project: ProjectRecord, labels_by_user: dict[str, dict[int, st
 
 
 def build_consolidated_csv(project: ProjectRecord) -> str:
-    """CSV ancho: columnas base del dataset + label/label_datetime por cada
-    usuario, en el mismo orden de filas que project.input_csv."""
+    """Wide CSV: the dataset's base columns + label/label_datetime per
+    user, in the same row order as project.input_csv."""
     with open(project.input_csv, "rt", newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         base_fieldnames = list(reader.fieldnames or [])

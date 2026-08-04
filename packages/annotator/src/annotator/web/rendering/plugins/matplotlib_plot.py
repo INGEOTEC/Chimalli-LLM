@@ -1,8 +1,8 @@
-"""Plugin: la celda trae un JSON {"labels": [...], "values": [...]} y se
-grafica con matplotlib (backend Agg, sin display). El PNG se escribe en
-project.render_cache_dir con un nombre content-addressed (hash de valor +
-options), asi que un re-render de una celda sin cambios es un cache hit y no
-hace falta invalidacion explicita ni GC (el cache_dir es 100% regenerable)."""
+"""Plugin: the cell holds a JSON {"labels": [...], "values": [...]} and gets
+plotted with matplotlib (Agg backend, no display). The PNG is written to
+project.render_cache_dir under a content-addressed name (hash of value +
+options), so re-rendering an unchanged cell is a cache hit and no explicit
+invalidation or GC is needed (cache_dir is 100% regenerable)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _generate(ctx: RenderContext, out_path: Path) -> None:
     try:
         data = json.loads(ctx.value)
     except (json.JSONDecodeError, TypeError) as exc:
-        raise ValueError(f"la celda debe traer un JSON {{labels, values}}: {exc}") from exc
+        raise ValueError(f"the cell must hold a JSON {{labels, values}}: {exc}") from exc
 
     plot_labels = data.get("labels") or []
     values = data.get("values") or []
@@ -57,7 +57,7 @@ def matplotlib_plot(ctx: RenderContext) -> ResolvedContent:
         try:
             _generate(ctx, out_path)
         except Exception as exc:
-            return ResolvedContent(mime=OutputMime.TEXT, value="", error=f"error generando plot: {exc}")
+            return ResolvedContent(mime=OutputMime.TEXT, value="", error=f"error generating plot: {exc}")
     return ResolvedContent(
         mime=OutputMime.PNG,
         asset_url=f"api/rows/{ctx.row_index}/render/{ctx.column}",

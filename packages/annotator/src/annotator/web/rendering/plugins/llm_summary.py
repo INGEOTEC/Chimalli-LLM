@@ -1,7 +1,7 @@
-"""Plugin STUB: resumen/respuesta sobre el contenido de una celda via un
-LLM. Deliberadamente no llama a ningun backend real -- `set_llm_backend()` es
-el unico seam que un desarrollador necesitaria tocar para conectar uno mas
-adelante; el resto del pipeline de renderizado no cambia."""
+"""STUB plugin: summary/answer over a cell's content via an LLM.
+Deliberately doesn't call any real backend -- `set_llm_backend()` is the
+only seam a developer would need to touch to wire one up later; the rest of
+the rendering pipeline doesn't change."""
 
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ def llm_summary(ctx: RenderContext) -> ResolvedContent:
     if _backend is None:
         return ResolvedContent(
             mime=OutputMime.TEXT,
-            value="[llm_summary: no hay backend configurado]",
+            value="[llm_summary: no backend configured]",
             error="no_backend",
         )
-    prompt = ctx.options.get("prompt", "Resume lo siguiente:")
+    prompt = ctx.options.get("prompt", "Summarize the following:")
     text = _backend.complete(prompt=prompt, text=ctx.value or "")
     return ResolvedContent(mime=OutputMime.TEXT, value=text)

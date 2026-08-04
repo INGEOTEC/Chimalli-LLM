@@ -1,8 +1,8 @@
-"""Orquesta la resolucion de columnas: arma el RenderContext de cada columna
-de display y despacha al HANDLER_REGISTRY. Usado por web/app.py tanto para
-`GET /api/rows/{index}` (todas las columnas de una) como para el endpoint de
-assets `GET /api/rows/{index}/render/{column}` (una sola, pidiendo el
-ResolvedContent completo -- incluyendo source_path -- no solo su forma JSON).
+"""Orchestrates column resolution: builds the RenderContext for each display
+column and dispatches to HANDLER_REGISTRY. Used by web/app.py both for
+`GET /api/rows/{index}` (every column at once) and for the assets endpoint
+`GET /api/rows/{index}/render/{column}` (a single one, requesting the full
+ResolvedContent -- including source_path -- not just its JSON form).
 """
 
 from __future__ import annotations
@@ -17,11 +17,11 @@ def resolve_column(cfg: ColumnTypeConfig, ctx: RenderContext) -> ResolvedContent
     name = cfg.plugin if cfg.kind is HandlerKind.PLUGIN else cfg.kind.value
     handler = HANDLER_REGISTRY.get(name)
     if handler is None:
-        return ResolvedContent(mime=OutputMime.TEXT, value=f"[handler desconocido: {name}]", error="unknown_handler")
+        return ResolvedContent(mime=OutputMime.TEXT, value=f"[unknown handler: {name}]", error="unknown_handler")
     try:
         return handler(ctx)
     except Exception as exc:
-        # Un handler/plugin que falla nunca tumba el request completo.
+        # A failing handler/plugin never brings down the whole request.
         return ResolvedContent(mime=OutputMime.TEXT, value="", error=str(exc))
 
 

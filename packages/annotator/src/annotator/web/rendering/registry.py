@@ -1,8 +1,8 @@
-"""Registro unico de handlers de renderizado: mismo mecanismo para los
-builtins (text/markdown/html/image/json_pretty/link) y para los plugins
-(csv_summary/matplotlib_plot/llm_summary/...). Un handler se registra una vez
-bajo un nombre; `dataset.column_types[col].kind` (builtin) o `.plugin`
-(plugin) es ese mismo nombre.
+"""Single registry for rendering handlers: the same mechanism for the
+built-ins (text/markdown/html/image/json_pretty/link) and for plugins
+(csv_summary/matplotlib_plot/llm_summary/...). A handler is registered once
+under a name; `dataset.column_types[col].kind` (built-in) or `.plugin`
+(plugin) is that same name.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ HANDLER_REGISTRY: dict[str, Handler] = {}
 def register(name: str):
     def deco(fn: Handler) -> Handler:
         if name in HANDLER_REGISTRY:
-            raise ValueError(f"handler ya registrado: {name!r}")
+            raise ValueError(f"handler already registered: {name!r}")
         HANDLER_REGISTRY[name] = fn
         return fn
 

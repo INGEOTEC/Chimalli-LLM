@@ -1,7 +1,7 @@
-"""Sanitizacion de HTML con bleach. Todo lo que se inyecta como innerHTML en
-el navegador (kind: html, kind: markdown ya convertido, y el HTML que arma el
-plugin csv_summary) pasa por aca -- sin excepciones, markdown/pandas no son
-seguros por si solos (permiten HTML crudo pasar directo)."""
+"""HTML sanitization with bleach. Everything injected as innerHTML in the
+browser (kind: html, kind: markdown once converted, and the HTML built by
+the csv_summary plugin) goes through here -- no exceptions, markdown/pandas
+aren't safe on their own (they let raw HTML pass through)."""
 
 from __future__ import annotations
 

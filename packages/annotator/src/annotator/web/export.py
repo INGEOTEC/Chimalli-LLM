@@ -1,6 +1,6 @@
-"""Arma el ZIP de export consolidado que se descarga desde el dashboard de
-administracion: consolidated_labels.csv + stats/*.json + copia cruda del CSV
-de cada usuario, para trazabilidad."""
+"""Builds the consolidated export ZIP downloaded from the admin dashboard:
+consolidated_labels.csv + stats/*.json + a raw copy of each user's CSV, for
+traceability."""
 
 from __future__ import annotations
 

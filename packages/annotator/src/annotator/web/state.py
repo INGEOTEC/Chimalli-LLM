@@ -1,8 +1,8 @@
-"""Estado en memoria del CSV que se esta anotando: carga, guardado atomico y consultas.
+"""In-memory state of the CSV being annotated: loading, atomic saving, and queries.
 
-Generalizado respecto a la version original: las columnas de muestra y la
-columna de label/timestamp son configurables por proyecto en vez de
-hardcodeadas a question/response/label/label_datetime.
+Generalized from the original version: the sample columns and the
+label/timestamp column are configurable per project instead of hardcoded to
+question/response/label/label_datetime.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ class AnnotationState:
         label_datetime_column: str = "label_datetime",
     ):
         if not labels or len(labels) > 10:
-            raise ValueError("labels debe tener entre 1 y 10 etiquetas (se mapean a las teclas 0-9).")
+            raise ValueError("labels must have between 1 and 10 labels (mapped to keys 0-9).")
         self.csv_path = Path(csv_path)
         self.labels = labels
         self.sample_columns = sample_columns
@@ -41,7 +41,7 @@ class AnnotationState:
 
         missing = set(self.sample_columns) - set(fieldnames)
         if missing:
-            raise ValueError(f"{self.csv_path}: faltan columnas obligatorias {sorted(missing)}.")
+            raise ValueError(f"{self.csv_path}: missing required columns {sorted(missing)}.")
 
         for extra in (self.label_column, self.label_datetime_column):
             if extra not in fieldnames:
@@ -78,7 +78,7 @@ class AnnotationState:
 
     def set_label(self, index: int, label: str, when: str) -> dict:
         if label not in self.labels:
-            raise ValueError(f"Etiqueta desconocida: {label!r}. Validas: {self.labels}")
+            raise ValueError(f"Unknown label: {label!r}. Valid: {self.labels}")
         if not 0 <= index < len(self.rows):
             raise IndexError(index)
         with self._lock:
@@ -98,10 +98,10 @@ class AnnotationState:
 
 
 class StateCache:
-    """Cachea un AnnotationState por (project.uuid, user.uuid). El reload del
-    ProjectRegistry no toca este cache directamente -- solo se evictan
-    entradas cuyo proyecto/usuario ya no existe en el registry vigente (ver
-    web/auth.py, que es quien conoce el estado actual del registry)."""
+    """Caches an AnnotationState per (project.uuid, user.uuid). A
+    ProjectRegistry reload doesn't touch this cache directly -- only entries
+    whose project/user no longer exists in the live registry get evicted
+    (see web/auth.py, which is what knows the registry's current state)."""
 
     def __init__(self):
         self._lock = threading.Lock()

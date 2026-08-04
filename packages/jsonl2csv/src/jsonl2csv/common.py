@@ -1,4 +1,4 @@
-"""Utilidades compartidas por los convertidores de formato -> CSV unico."""
+"""Utilities shared by the format -> unified CSV converters."""
 
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ GZIP_MAGIC = b"\x1f\x8b"
 
 
 def open_maybe_gzip(path: str | Path):
-    """Abre `path` en modo texto UTF-8, detectando gzip por magic bytes.
+    """Opens `path` in UTF-8 text mode, detecting gzip via magic bytes.
 
-    No confia en la extension del archivo: algunos .json en este dataset
-    estan comprimidos y otros no.
+    Doesn't trust the file extension: some .json files in this kind of
+    dataset are compressed and others aren't.
     """
     path = Path(path)
     with open(path, "rb") as probe:
@@ -30,7 +30,7 @@ def open_maybe_gzip(path: str | Path):
 
 
 def iter_jsonl(path: str | Path) -> Iterator[dict]:
-    """Itera un archivo JSONL (una linea = un objeto JSON), saltando lineas vacias."""
+    """Iterates a JSONL file (one line = one JSON object), skipping blank lines."""
     with open_maybe_gzip(path) as fh:
         for line in fh:
             line = line.strip()
@@ -40,7 +40,7 @@ def iter_jsonl(path: str | Path) -> Iterator[dict]:
 
 
 def slugify(text: str) -> str:
-    """Convierte un nombre de archivo/texto libre en un slug apto para --source."""
+    """Turns a filename/free text into a slug suitable for --source."""
     stem = Path(text).stem
     stem = re.sub(r"\.json$", "", stem)
     stem = re.sub(r"^(evaluacion|responses)[-_]?", "", stem)
@@ -49,7 +49,7 @@ def slugify(text: str) -> str:
 
 
 def make_unique_id(base: str, seen: dict[str, int]) -> str:
-    """Devuelve `base`, o `base-2`, `base-3`, ... si ya se uso antes en `seen`."""
+    """Returns `base`, or `base-2`, `base-3`, ... if already used in `seen`."""
     count = seen.get(base, 0) + 1
     seen[base] = count
     if count == 1:
@@ -60,7 +60,7 @@ def make_unique_id(base: str, seen: dict[str, int]) -> str:
 def apply_limit_and_sample(
     rows: list[dict], limit: int | None, sample: int | None, seed: int
 ) -> list[dict]:
-    """Recorta `rows` con --sample (aleatorio) y/o --limit (los primeros N)."""
+    """Trims `rows` with --sample (random) and/or --limit (the first N)."""
     if sample is not None:
         rng = random.Random(seed)
         rows = rng.sample(rows, min(sample, len(rows)))
@@ -70,7 +70,7 @@ def apply_limit_and_sample(
 
 
 def write_unified_csv(path: str | Path, rows: Iterable[dict]) -> int:
-    """Escribe `rows` (dicts con las claves de UNIFIED_FIELDS) a un CSV unico."""
+    """Writes `rows` (dicts with the UNIFIED_FIELDS keys) to a unified CSV."""
     count = 0
     with open(path, "w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=UNIFIED_FIELDS)

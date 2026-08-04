@@ -1,7 +1,7 @@
-"""App FastAPI multi-proyecto: una sola instancia sirve todos los proyectos
-encontrados en --projects-dir, cada uno bajo /{slug}/..., con auth por link
-magico + cookie de sesion (ver web/auth.py) y el CSV privado de cada usuario
-resuelto via web/registry.py + web/state.py.
+"""Multi-project FastAPI app: a single instance serves every project found
+in --projects-dir, each under /{slug}/..., with magic-link auth + session
+cookie (see web/auth.py) and each user's private CSV resolved via
+web/registry.py + web/state.py.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def create_app(
     workdir_root = Path(workdir_root)
     projects_dir.mkdir(parents=True, exist_ok=True)
 
-    app = FastAPI(title="Anotador")
+    app = FastAPI(title="Annotator")
     app.state.registry = ProjectRegistry(projects_dir, workdir_root)
     app.state.registry.refresh()
     app.state.state_cache = StateCache()
@@ -108,7 +108,7 @@ def create_app(
         try:
             row = state.get_row(index)
         except IndexError:
-            raise HTTPException(status_code=404, detail="Fila fuera de rango")
+            raise HTTPException(status_code=404, detail="Row out of range")
         return render_row(
             row, index, project.display_columns, project.column_types,
             project.workdir, project.render_cache_dir,
@@ -118,19 +118,19 @@ def create_app(
     def api_row_asset(slug: str, index: int, column: str, identity: Identity = Depends(resolve_identity)):
         project = identity.project
         if column not in project.display_columns:
-            raise HTTPException(status_code=404, detail="Columna desconocida")
+            raise HTTPException(status_code=404, detail="Unknown column")
         state = app.state.state_cache.get_or_create(project, identity.user)
         try:
             row = state.get_row(index)
         except IndexError:
-            raise HTTPException(status_code=404, detail="Fila fuera de rango")
+            raise HTTPException(status_code=404, detail="Row out of range")
         result = render_column(
             row, index, column, project.column_types, project.workdir, project.render_cache_dir
         )
         if result.error or result.source_path is None:
-            raise HTTPException(status_code=404, detail=result.error or "No es una columna de tipo asset")
+            raise HTTPException(status_code=404, detail=result.error or "Not an asset-type column")
         if not result.source_path.is_file():
-            raise HTTPException(status_code=500, detail="No se pudo generar el artefacto")
+            raise HTTPException(status_code=500, detail="Could not generate the artifact")
         media_type, _ = mimetypes.guess_type(str(result.source_path))
         return FileResponse(
             result.source_path,
@@ -148,7 +148,7 @@ def create_app(
             when = datetime.now().isoformat(timespec="seconds")
             row = state.set_label(index, body.label, when)
         except IndexError:
-            raise HTTPException(status_code=404, detail="Fila fuera de rango")
+            raise HTTPException(status_code=404, detail="Row out of range")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         rendered_row = render_row(
@@ -191,7 +191,7 @@ def create_app(
     ):
         project = identity.project
         if user_id not in project.users:
-            raise HTTPException(status_code=404, detail="Usuario desconocido")
+            raise HTTPException(status_code=404, detail="Unknown user")
         secret = get_user_secret(project, user_id)
         return {"link": build_magic_link(str(request.base_url), project.url, secret)}
 
@@ -201,7 +201,7 @@ def create_app(
     ):
         project = identity.project
         if user_id not in project.users:
-            raise HTTPException(status_code=404, detail="Usuario desconocido")
+            raise HTTPException(status_code=404, detail="Unknown user")
         secret = rotate_user_secret(project, user_id)
         return {"link": build_magic_link(str(request.base_url), project.url, secret)}
 
