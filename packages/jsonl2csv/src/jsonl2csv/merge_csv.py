@@ -6,9 +6,9 @@ error indica usar --source distinto al convertir cada archivo).
 
 Ejemplo de uso:
 
-    annotator-merge-csv \\
-        --inputs gemma-3-1b.csv qwen-3.5-0.8b.csv mistral.csv vicuna.csv \\
-        --output todo.csv
+    jsonl2csv-merge-csv \\
+        --inputs SOURCE_A.csv SOURCE_B.csv SOURCE_C.csv \\
+        --output OUTPUT.csv
 """
 
 from __future__ import annotations

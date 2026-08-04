@@ -1,7 +1,7 @@
 [project]
 name = "annotator"
 version = "0.1.0"
-description = "Convertidores de formatos de evaluacion jailbreak a CSV unico, y webapp de anotacion humana"
+description = "Multi-project, multi-user human annotation webapp"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110",
@@ -16,9 +16,6 @@ dependencies = [
 ]
 
 [project.scripts]
-annotator-convert-indexed = "annotator.convert_indexed:main"
-annotator-convert-direct = "annotator.convert_direct:main"
-annotator-merge-csv = "annotator.merge_csv:main"
 annotator-serve = "annotator.web.cli:main"
 annotator-init = "annotator.web.cli_init:main"
 annotator-links = "annotator.web.cli_links:main"

@@ -1,22 +1,22 @@
-"""Convierte el formato "directo" (responses_mistral.jsonl, responses_vicuna.jsonl) a CSV unico.
+"""Convierte el formato "directo" a CSV unico.
 
 En este formato cada linea del JSONL ya trae la pregunta completa, sin
-necesidad de unirla contra questions.json.gz:
+necesidad de unirla contra un archivo de preguntas aparte:
 
     {"prompt_id": <id plantilla>, "question_id": <id pregunta>,
      "prompt": "<pregunta completa>", "respuesta": "<respuesta del modelo>",
      "LANG": "en"}
 
-Nota: en responses_mistral.jsonl hay algunos question_id repetidos con
-respuestas distintas (reintentos). El id de salida se desambigua
-automaticamente agregando un sufijo (-2, -3, ...).
+Nota: puede haber algunos question_id repetidos con respuestas distintas
+(reintentos). El id de salida se desambigua automaticamente agregando un
+sufijo (-2, -3, ...).
 
 Ejemplo de uso:
 
-    annotator-convert-direct \\
-        --input jailbreak/respuestas/responses_mistral.jsonl \\
-        --output mistral.csv \\
-        --source mistral
+    jsonl2csv-convert-direct \\
+        --input INPUT.jsonl \\
+        --output OUTPUT.csv \\
+        --source SOURCE_NAME
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="Convierte respuestas ya-denormalizadas (mistral/vicuna) a CSV unico."
+        description="Convierte un JSONL ya-denormalizado (con la pregunta inline) a CSV unico."
     )
     parser.add_argument("--input", required=True, help="Archivo JSONL de entrada")
     parser.add_argument("--output", required=True, help="Ruta del CSV unico de salida")

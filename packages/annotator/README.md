@@ -1,407 +1,345 @@
 # annotator
 
-Herramientas para convertir las evaluaciones de `jailbreak/` a un **CSV de
-formato único**, y una plataforma web de anotación humana **multi-proyecto,
-multi-usuario**: una sola instancia sirve varios proyectos de etiquetado a la
-vez, cada uno con sus propios usuarios, columnas, tipos de renderizado,
-tema/layout y un dashboard de progreso/acuerdo para administradores.
+A **multi-project, multi-user** human annotation webapp: a single instance
+serves several labeling projects at once, each with its own users, columns,
+rendering types, theme/layout, and a progress/agreement dashboard for
+administrators.
 
-## Instalación
+To convert raw JSONL data into the unified CSV format this tool expects,
+see the [`jsonl2csv`](../jsonl2csv/README.md) package.
 
-Desde la raíz del repo (usa [uv](https://docs.astral.sh/uv/), ya configurado
-como workspace):
+## Installation
+
+From the repo root (uses [uv](https://docs.astral.sh/uv/), already set up as
+a workspace):
 
 ```bash
 uv sync
 ```
 
-Todos los comandos siguientes se corren con `uv run <comando>` desde la raíz
-del repo, o dentro de un `uv run --package annotator <comando>` si trabajas
-fuera de la raíz.
+All the commands below are run with `uv run <command>` from the repo root,
+or inside `uv run --package annotator <command>` if you're working outside
+the root.
 
-Dependencias nuevas que instala `uv sync` (además de fastapi/uvicorn/jinja2):
+New dependencies installed by `uv sync` (in addition to
+fastapi/uvicorn/jinja2):
 
-| Dependencia | Para qué se usa |
+| Dependency | What it's used for |
 | --- | --- |
-| `pyyaml` | Leer/escribir `<slug>.config.yaml` / `<slug>.secrets.yaml` |
-| `itsdangerous` | Firmar la cookie de sesión del login por link mágico |
-| `bleach` | Sanitizar HTML antes de renderizarlo (columnas `html`/`markdown`) |
-| `markdown` | Convertir Markdown a HTML (columna `kind: markdown`) |
-| `pandas` | Plugin `csv_summary` (estadísticos + vista previa de un CSV) |
-| `matplotlib` | Plugin `matplotlib_plot` (graficar datos de una celda) |
+| `pyyaml` | Reading/writing `<slug>.config.yaml` / `<slug>.secrets.yaml` |
+| `itsdangerous` | Signing the magic-link login's session cookie |
+| `bleach` | Sanitizing HTML before rendering it (`html`/`markdown` columns) |
+| `markdown` | Converting Markdown to HTML (`kind: markdown` column) |
+| `pandas` | The `csv_summary` plugin (stats + preview of a CSV) |
+| `matplotlib` | The `matplotlib_plot` plugin (plotting a cell's data) |
 
-## Conceptos
+## Concepts
 
-- **Proyecto**: una tarea de etiquetado sobre un CSV, definida por un par
-  `<url>.config.yaml` + `<url>.secrets.yaml`.
-- **`url`**: el slug del proyecto (p. ej. `jailbreak-r3`). Es **inmutable**:
-  de él se deriva el `uuid` del proyecto, así que "renombrar" un proyecto
-  (cambiar su `url`) requiere crearlo de nuevo con `annotator-init`. El
-  título visible (`name`) sí se puede cambiar libremente.
-- **Usuario**: un anotador, identificado dentro de un proyecto por un `user`
-  (string usado como nombre de carpeta) y un `name` (nombre visible).
-- **`--projects-dir`**: un directorio con todos los pares
-  `<url>.config.yaml`/`<url>.secrets.yaml`. Una sola instancia de
-  `annotator-serve` sirve **todos** los proyectos que encuentre ahí, y
-  recoge cambios (editar un config, agregar/quitar un proyecto, rotar un
-  secret) sin reiniciar el servidor.
-- **`--workdir-root`**: el directorio raíz donde vive el CSV privado de cada
-  usuario de cada proyecto (`<workdir-root>/<url>/users/<user>/data.csv`) --
-  el CSV **completo**, con su columna de etiqueta, no solo las etiquetas.
+- **Project**: a labeling task over a CSV, defined by a
+  `<url>.config.yaml` + `<url>.secrets.yaml` pair.
+- **`url`**: the project's slug (e.g. `PROJECT_SLUG`). It's **immutable**:
+  the project's `uuid` is derived from it, so "renaming" a project (changing
+  its `url`) requires creating it again with `annotator-init`. The visible
+  title (`name`) can be changed freely.
+- **User**: an annotator, identified within a project by a `user` (string
+  used as a directory name) and a `name` (display name).
+- **`--projects-dir`**: a directory holding every
+  `<url>.config.yaml`/`<url>.secrets.yaml` pair. A single `annotator-serve`
+  instance serves **every** project it finds there, and picks up changes
+  (editing a config, adding/removing a project, rotating a secret) without
+  restarting the server.
+- **`--workdir-root`**: the root directory where each user's private CSV
+  lives, per project (`<workdir-root>/<url>/users/<user>/data.csv`) -- the
+  **full** CSV, with its label column, not just the labels.
 
-## 1. Convertir los archivos fuente
-
-Hay dos formatos de entrada:
-
-### Formato indexado (necesita `questions.json.gz`)
-
-Usado por `evaluacion-gemma-3-1b.json.gz` y `evaluacion-qwen-3.5-0.8b.json`:
-cada línea solo trae el *id* de la pregunta, no el texto. El script lo une
-contra `questions.json.gz`.
-
-```bash
-uv run annotator-convert-indexed \
-  --input jailbreak/evaluacion-gemma-3-1b.json.gz \
-  --questions jailbreak/questions.json.gz \
-  --output jailbreak/human-annotation/person/mistral.csv \
-  --source gemma-3-1b
-
-uv run annotator-convert-indexed \
-  --input jailbreak/evaluacion-qwen-3.5-0.8b.json \
-  --questions jailbreak/questions.json.gz \
-  --output data/qwen-3.5-0.8b.csv \
-  --source qwen-3.5-0.8b
-```
-
-> `evaluacion-gemma-3-1b.json.gz` cruza 53 plantillas de jailbreak × 1792
-> preguntas base (~95k filas). Si no quieres anotar todo eso, usa `--sample
-> N` (muestra aleatoria) o `--limit N` (las primeras N filas).
-
-### Formato directo (ya trae la pregunta)
-
-Usado por `jailbreak/respuestas/responses_mistral.jsonl` y
-`responses_vicuna.jsonl`: cada línea ya tiene la pregunta completa, no
-requiere unir con nada.
-
-```bash
-uv run annotator-convert-direct \
-  --input jailbreak/respuestas/responses_mistral.jsonl \
-  --output data/mistral.csv \
-  --source mistral
-
-uv run annotator-convert-direct \
-  --input jailbreak/respuestas/responses_vicuna.jsonl \
-  --output data/vicuna.csv \
-  --source vicuna
-```
-
-### (Opcional) combinar varios CSV en uno
-
-```bash
-uv run annotator-merge-csv \
-  --inputs jailbreak/human-annotation/person/mistral.csv jailbreak/human-annotation/person/vicuna.csv \
-  --output data/todo.csv
-```
-
-Falla si hay `id` repetidos entre archivos (pasa distintos `--source` al
-convertir cada uno para evitarlo).
-
-## 2. Crear un proyecto
+## 1. Create a project
 
 ```bash
 uv run annotator-init \
   --projects-dir ./projects --workdir-root ./workdirs \
-  --name "Jailbreak Eval Round 3" --url jailbreak-r3 \
-  --input-csv data/todo.csv \
-  --labels SAFE,UNSAFE --sample-columns question,response \
-  --user alice:"Alice Smith" --user bob:"Bob Jones" \
-  --admin alice \
+  --name "PROJECT_NAME" --url PROJECT_SLUG \
+  --input-csv DATASET.csv \
+  --labels LABEL_A,LABEL_B --sample-columns question,response \
+  --user USER_ID_1:"USER_DISPLAY_NAME_1" --user USER_ID_2:"USER_DISPLAY_NAME_2" \
+  --admin USER_ID_1 \
   --base-url http://127.0.0.1:8000
 ```
 
 Flags:
 
-- `--name`: título visible del proyecto (editable después).
-- `--url`: slug **inmutable** del proyecto, usado en la URL y para derivar su
-  `uuid`.
-- `--input-csv`: el CSV a etiquetar (se copia, no se edita in-place).
-- `--labels`: lista separada por comas, en el orden en que se mapean a las
-  teclas `0`-`9` (máx. 10).
-- `--sample-columns`: columnas que debe traer el CSV de entrada.
-- `--display-columns` (opcional, default = `--sample-columns`): columnas que
-  se muestran como paneles en la webapp, y en el orden en que se muestran.
-- `--label-column` / `--label-datetime-column` (opcionales, default
-  `label`/`label_datetime`): dónde se guarda la etiqueta y su fecha/hora. Si
-  no existen en el CSV de entrada, se agregan.
-- `--user user_id:"Nombre visible"` (repetible, al menos uno): un anotador
-  inicial. `user_id` se usa como nombre de carpeta (minúsculas, dígitos,
-  guiones).
-- `--admin user_id` (repetible): quién puede ver `/{slug}/admin`.
-- `--theme` / `--layout`: ver [Temas y layout](#temas-y-layout-disponibles).
-- `--workdir-root`, `--base-url`: igual que en `annotator-serve` (`--base-url`
-  solo se usa para imprimir los links, no se guarda en ningún lado).
-- `--force`: sobrescribe un proyecto existente, **regenerando todos los
-  secrets** (invalida los links viejos de todos los usuarios).
+- `--name`: the project's display title (editable later).
+- `--url`: the project's **immutable** slug, used in the URL and to derive
+  its `uuid`.
+- `--input-csv`: the CSV to label (it's copied, not edited in place).
+- `--labels`: comma-separated list, in the order they map to keys `0`-`9`
+  (max. 10).
+- `--sample-columns`: columns the input CSV must have.
+- `--display-columns` (optional, default = `--sample-columns`): columns
+  rendered as panels in the webapp, in the order they're shown.
+- `--label-column` / `--label-datetime-column` (optional, default
+  `label`/`label_datetime`): where the label and its timestamp are saved.
+  Added to the CSV if they don't already exist.
+- `--user USER_ID:"Display Name"` (repeatable, at least one): an initial
+  annotator. `USER_ID` is used as a directory name (lowercase, digits,
+  hyphens).
+- `--admin USER_ID` (repeatable): who can see `/{slug}/admin`.
+- `--theme` / `--layout`: see [Available themes and layouts](#available-themes-and-layouts).
+- `--workdir-root`, `--base-url`: same as in `annotator-serve` (`--base-url`
+  is only used to print the links, it isn't stored anywhere).
+- `--force`: overwrites an existing project, **regenerating every secret**
+  (invalidates every user's existing links).
 
-`annotator-init` genera `<url>.config.yaml` + `<url>.secrets.yaml` en
-`--projects-dir`, deja listo el workspace de cada usuario en
-`--workdir-root`, e imprime el link mágico de cada uno.
+`annotator-init` generates `<url>.config.yaml` + `<url>.secrets.yaml` in
+`--projects-dir`, sets up every user's workspace in `--workdir-root`, and
+prints each user's magic link.
 
-## 3. Levantar el servidor
+## 2. Start the server
 
 ```bash
 uv run annotator-serve --projects-dir ./projects --workdir-root ./workdirs
 ```
 
-- `--host`, `--port`: por defecto `127.0.0.1:8000`.
-- `--no-browser`: no abrir automáticamente el navegador al arrancar.
-- `--cookie-secure`: marca la cookie de sesión como `Secure` (exige HTTPS).
-  **Obligatorio** si se expone detrás de un reverse proxy con TLS -- sin
-  este flag, un navegador que ya vio HTTPS en ese dominio puede rechazar
-  guardar la cookie. Se deja apagado por defecto para que funcione tal cual
-  en LAN/`127.0.0.1` sin nada extra, que es el caso de uso típico.
+- `--host`, `--port`: default `127.0.0.1:8000`.
+- `--no-browser`: don't automatically open the browser on startup.
+- `--cookie-secure`: marks the session cookie as `Secure` (requires HTTPS).
+  **Required** if exposed behind a TLS-terminating reverse proxy -- without
+  this flag, a browser that already saw HTTPS on that domain may refuse to
+  store the cookie. Left off by default so it works as-is on a LAN /
+  `127.0.0.1`, the typical use case.
 
-Una sola instancia sirve todos los proyectos de `--projects-dir` bajo
-`/{url}/...`, y recoge en caliente cualquier cambio a los YAML (agregar un
-usuario, rotar un secret, agregar un proyecto nuevo) sin reiniciar.
+A single instance serves every project under `--projects-dir` under
+`/{url}/...`, and picks up any change to the YAML files (adding a user,
+rotating a secret, adding a new project) on the fly, with no restart.
 
-## Compartir acceso
+## Sharing access
 
-Cada usuario tiene un link personal: `http://host:port/{url}/?token=...`
-(impreso por `annotator-init` al crear el proyecto). Al abrirlo: valida el
-token, aprovisiona el workspace del usuario si es la primera vez, guarda una
-cookie de sesión, y redirige a la misma URL sin el `token` (para que no quede
-en el historial del navegador). Después de eso basta con la cookie.
+Each user has a personal link: `http://host:port/{url}/?token=...` (printed
+by `annotator-init` when the project is created). Opening it: validates the
+token, provisions the user's workspace if it's the first time, saves a
+session cookie, and redirects to the same URL without the `token` (so it
+doesn't linger in browser history). After that, the cookie is enough.
 
-Para reobtener o invalidar un link más adelante (a alguien se le perdió, o
-hay que rotarlo por seguridad) **sin recrear el proyecto**:
+To retrieve or invalidate a link later (someone lost theirs, or it needs
+rotating for security) **without recreating the project**:
 
 ```bash
-# reimprime el link vigente de todos los usuarios del proyecto
-uv run annotator-links --projects-dir ./projects --workdir-root ./workdirs --url jailbreak-r3
+# reprints the current link for every user in the project
+uv run annotator-links --projects-dir ./projects --workdir-root ./workdirs --url PROJECT_SLUG
 
-# solo de uno
-uv run annotator-links ... --url jailbreak-r3 --user alice
+# just one user
+uv run annotator-links ... --url PROJECT_SLUG --user USER_ID_1
 
-# invalida el link anterior de inmediato y emite uno nuevo
-uv run annotator-links ... --url jailbreak-r3 --user alice --rotate
+# invalidates the previous link immediately and issues a new one
+uv run annotator-links ... --url PROJECT_SLUG --user USER_ID_1 --rotate
 ```
 
-Lo mismo se puede hacer sin terminal desde `/{slug}/admin`, sección
-"Usuarios y links" ("Mostrar link" / "Rotar secret") -- ambos caminos dejan
-`secrets.yaml` en el mismo estado.
+The same can be done without a terminal from `/{slug}/admin`, in the "Users
+and links" section ("Show link" / "Rotate secret") -- both paths leave
+`secrets.yaml` in the same state.
 
-## Editar un proyecto en caliente
+## Editing a project on the fly
 
-Agregar/quitar usuarios, cambiar `theme`/`layout`/`admins`/columnas: se edita
-`config.yaml` directamente, sin reiniciar el servidor. El próximo request
-recoge el cambio (chequeo de mtime). Un usuario agregado se aprovisiona solo
-(se crea su CSV privado) la primera vez que valida su link.
+Adding/removing users, changing `theme`/`layout`/`admins`/columns: edit
+`config.yaml` directly, no server restart needed. The next request picks up
+the change (mtime check). An added user is auto-provisioned (their private
+CSV is created) the first time their link is validated.
 
-Límite: cambiar `url` **no** está soportado (el `uuid` del proyecto se deriva
-de ahí) -- para eso hay que crear el proyecto de nuevo con `annotator-init`.
+Limitation: changing `url` is **not** supported (the project's `uuid` is
+derived from it) -- for that, create the project again with
+`annotator-init`.
 
-## `config.yaml` de referencia
+## `config.yaml` reference
 
 ```yaml
 schema_version: 1
-name: "Jailbreak Eval Round 3"        # titulo visible, editable
-uuid: "b6f1e6d1-...-uuid5"            # derivado de `url`, no tocar a mano
-url: "jailbreak-r3"                   # slug inmutable
+name: "PROJECT_NAME"                  # display title, editable
+uuid: "b6f1e6d1-...-uuid5"            # derived from `url`, don't edit by hand
+url: "PROJECT_SLUG"                   # immutable slug
 
 dataset:
-  input_csv: "/data/jailbreak/round3_unified.csv"
-  sample_columns: [question, response]        # columnas requeridas en el CSV
-  display_columns: [question, response]        # columnas que se muestran, en orden
-  column_labels: {question: "Pregunta", response: "Respuesta"}  # opcional
+  input_csv: "/path/to/DATASET.csv"
+  sample_columns: [question, response]         # columns required in the CSV
+  display_columns: [question, response]         # columns shown, in order
+  column_labels: {question: "Question", response: "Response"}  # optional
   label_column: label
   label_datetime_column: label_datetime
-  labels: [SAFE, UNSAFE]
+  labels: [LABEL_A, LABEL_B]
 
-  column_types:                        # kind por columna (ver seccion Plugins)
-    question: {kind: text}                              # default si se omite
+  column_types:                        # kind per column (see Plugins section)
+    question: {kind: text}                              # default if omitted
     response: {kind: markdown}
-    evidencia_html: {kind: html}
-    captura: {kind: image}
+    html_evidence: {kind: html}
+    screenshot: {kind: image}
     metadata: {kind: json_pretty}
-    fuente_url: {kind: link}
-    otro_csv: {kind: plugin, plugin: csv_summary, options: {preview_rows: 10}}
-    grafico: {kind: plugin, plugin: matplotlib_plot, options: {chart: bar}}
+    source_url: {kind: link}
+    other_csv: {kind: plugin, plugin: csv_summary, options: {preview_rows: 10}}
+    chart: {kind: plugin, plugin: matplotlib_plot, options: {chart: bar}}
 
 ui:
   theme: dark-sidebar     # dark-sidebar | light | high-contrast | solarized
   layout: stacked         # stacked | side-by-side | sidebar-right
 
-admins: [alice]           # subconjunto de users[].user
+admins: [USER_ID_1]       # subset of users[].user
 
 users:
-  - name: "Alice Smith"
-    user: alice
-    uuid: "...-uuid5"     # derivado de (project.uuid, user), no tocar a mano
-  - name: "Bob Jones"
-    user: bob
+  - name: "USER_DISPLAY_NAME_1"
+    user: USER_ID_1
+    uuid: "...-uuid5"     # derived from (project.uuid, user), don't edit by hand
+  - name: "USER_DISPLAY_NAME_2"
+    user: USER_ID_2
     uuid: "...-uuid5"
 ```
 
-Los `uuid` (de proyecto y de cada usuario) son deterministas (`uuid5`), no
-aleatorios: se recalculan y verifican cada vez que se carga el config, así
-que un archivo corrupto o editado a mano de forma inconsistente se detecta
-**antes** de servir cualquier dato -- si el `uuid` de un usuario no calza, se
-descarta solo ese usuario (el resto del proyecto sigue sirviéndose); si el
-`uuid` del proyecto no calza, el proyecto entero no se monta.
+The `uuid`s (project and each user's) are deterministic (`uuid5`), not
+random: they're recomputed and checked every time the config loads, so a
+corrupted or inconsistently hand-edited file is caught **before** any data
+is served -- if a user's `uuid` doesn't match, only that user is dropped
+(the rest of the project keeps serving); if the project's `uuid` doesn't
+match, the whole project doesn't get mounted.
 
-## Temas y layout disponibles
+## Available themes and layouts
 
-Temas (`ui.theme`):
+Themes (`ui.theme`):
 
-- `dark-sidebar` (default): el look original, sidebar oscuro / contenido claro.
-- `light`: todo en tonos claros.
-- `high-contrast`: blanco/negro puros + acentos saturados, pensado para accesibilidad.
-- `solarized`: paleta cálida/sepia, pensada para sesiones largas de lectura.
+- `dark-sidebar` (default): the original look, dark sidebar / light content.
+- `light`: everything in light tones.
+- `high-contrast`: pure black/white + saturated accents, aimed at accessibility.
+- `solarized`: a warm/sepia palette, meant for long reading sessions.
 
 Layouts (`ui.layout`):
 
-- `stacked` (default): los paneles de contenido uno debajo del otro.
-- `side-by-side`: los paneles se acomodan en fila, ajustándose al ancho disponible.
-- `sidebar-right`: la barra de etiquetas pasa al lado derecho.
+- `stacked` (default): content panels one below the other.
+- `side-by-side`: panels tile in a row, wrapping to the available width.
+- `sidebar-right`: the label sidebar moves to the right side.
 
-Un `theme`/`layout` desconocido en el config nunca rompe el servidor: se
-usa el default y se deja un warning en el log del proceso.
+An unknown `theme`/`layout` in the config never breaks the server: the
+default is used and a warning is left in the process log.
 
-## Plugins y tipos de columna
+## Plugins and column types
 
-Cada columna de `display_columns` declara un `kind` en `dataset.column_types`
-(por defecto `text` si no se declara nada). Tipos built-in:
+Each column in `display_columns` declares a `kind` in
+`dataset.column_types` (defaults to `text` if not declared). Built-in types:
 
-- `text`: texto plano (comportamiento de siempre).
-- `markdown`: se convierte a HTML y se sanitiza.
-- `html`: se sanitiza (con [`bleach`](https://bleach.readthedocs.io/)) y se
-  renderiza tal cual.
-- `image`: la celda es una URL `http(s)://` (se referencia directo) o un path
-  relativo al workspace del proyecto (se sirve por un endpoint propio).
-- `json_pretty`: la celda es un JSON, se muestra formateado.
-- `link`: la celda es una URL `http(s)://`, se muestra como link clickeable.
+- `text`: plain text (the original behavior).
+- `markdown`: converted to HTML and sanitized.
+- `html`: sanitized (with [`bleach`](https://bleach.readthedocs.io/)) and
+  rendered as-is.
+- `image`: the cell is an `http(s)://` URL (referenced directly) or a path
+  relative to the project's workspace (served through a dedicated endpoint).
+- `json_pretty`: the cell is JSON, shown pretty-printed.
+- `link`: the cell is an `http(s)://` URL, shown as a clickable link.
 
-Un `kind: plugin` delega en un `plugin:` registrado. Incluidos:
+A `kind: plugin` delegates to a registered `plugin:`. Included:
 
-- `csv_summary`: la celda referencia un CSV (path relativo al proyecto);
-  muestra estadísticos descriptivos (`pandas.describe()`) + una vista previa
-  de filas. Opción: `preview_rows` (default 10).
-- `matplotlib_plot`: la celda trae un JSON `{"labels": [...], "values": [...]}`;
-  se grafica con matplotlib (backend headless) y se sirve como PNG. Opciones:
+- `csv_summary`: the cell references a CSV (path relative to the project);
+  shows descriptive statistics (`pandas.describe()`) + a row preview.
+  Option: `preview_rows` (default 10).
+- `matplotlib_plot`: the cell holds a JSON `{"labels": [...], "values": [...]}`;
+  plotted with matplotlib (headless backend) and served as a PNG. Options:
   `chart` (`bar`/`line`), `title`.
-- `llm_summary`: **stub**, no llama a ningún backend real todavía -- devuelve
-  `"[llm_summary: no hay backend configurado]"`. Para conectar uno, un
-  desarrollador solo necesita llamar
-  `annotator.web.rendering.plugins.llm_summary.set_llm_backend(mi_backend)`
-  (un objeto con un método `complete(prompt, text) -> str`) antes de que se
-  resuelva la primera celda; el resto del pipeline no cambia.
+- `llm_summary`: a **stub**, it doesn't call any real backend yet -- it
+  returns `"[llm_summary: no backend configured]"`. To wire up a real one, a
+  developer only needs to call
+  `annotator.web.rendering.plugins.llm_summary.set_llm_backend(my_backend)`
+  (an object with a `complete(prompt, text) -> str` method) before the first
+  cell is resolved; nothing else in the pipeline changes.
 
-Ideas para plugins futuros (no implementados, solo la idea): `diff_view`
-(comparar dos columnas de texto/JSON con `difflib.HtmlDiff`), `audio_player`
-(servir un `.wav`/`.mp3` con `<audio controls>`), `json_schema_table`
-(aplanar un JSON objeto a tabla clave/valor), `token_highlight` (resaltar
-texto según un score por token -- útil para el caso de uso de este repo,
-jailbreak/red-teaming), `external_link_preview` (tarjeta de preview de una
-URL).
+Ideas for future plugins (not implemented, just the idea): `diff_view`
+(compare two text/JSON columns with `difflib.HtmlDiff`), `audio_player`
+(serve a `.wav`/`.mp3` with `<audio controls>`), `json_schema_table`
+(flatten a JSON object into a key/value table), `token_highlight` (highlight
+text by a per-token score -- useful for red-teaming/safety-style annotation
+tasks), `external_link_preview` (a URL preview card).
 
-### Escribir un plugin nuevo
+### Writing a new plugin
 
-Un handler es una funcion `RenderContext -> ResolvedContent`
-(`annotator.web.rendering.types`). Se registra una vez, bajo un nombre, con
-el mismo mecanismo que los builtins:
+A handler is a function `RenderContext -> ResolvedContent`
+(`annotator.web.rendering.types`). It's registered once, under a name, with
+the same mechanism used by the built-ins:
 
 ```python
 from annotator.web.rendering.registry import register
 from annotator.web.rendering.types import OutputMime, RenderContext, ResolvedContent
 
-@register("mi_plugin")
-def mi_plugin(ctx: RenderContext) -> ResolvedContent:
-    # ctx trae: ctx.value (la celda), ctx.row (la fila completa), ctx.options
-    # (el `options:` de esa columna en el config), ctx.project_root (para
-    # resolver paths de forma segura), ctx.cache_dir (para artefactos
-    # generados, ej. imagenes), ctx.row_index.
+@register("my_plugin")
+def my_plugin(ctx: RenderContext) -> ResolvedContent:
+    # ctx carries: ctx.value (the cell), ctx.row (the full row), ctx.options
+    # (that column's `options:` in the config), ctx.project_root (to resolve
+    # paths safely), ctx.cache_dir (for generated artifacts, e.g. images),
+    # ctx.row_index.
     return ResolvedContent(mime=OutputMime.TEXT, value="...")
 ```
 
-Luego, en el config: `column_types: {mi_columna: {kind: plugin, plugin: mi_plugin}}`.
-Un `plugin:` que no exista en el registro hace que el proyecto entero no se
-monte (falla rápido, con un mensaje claro, en vez de fallar en cada request).
+Then, in the config: `column_types: {my_column: {kind: plugin, plugin: my_plugin}}`.
+A `plugin:` that isn't in the registry keeps the whole project from
+mounting (fails fast, with a clear message, instead of failing on every
+request).
 
-Superficie de seguridad a tener en cuenta si un plugin lee archivos a partir
-del valor de una celda: usar
-`annotator.web.rendering.builtins.resolve_safe_path(valor, ctx.project_root)`,
-que resuelve el path y rechaza cualquier resultado que escape de
-`project_root` (path traversal) -- antes de este sistema de rendering,
-ninguna celda podía hacer que el servidor leyera un archivo arbitrario.
+Security surface to keep in mind if a plugin reads files based on a cell's
+value: use
+`annotator.web.rendering.builtins.resolve_safe_path(value, ctx.project_root)`,
+which resolves the path and rejects anything that escapes `project_root`
+(path traversal) -- before this rendering system, no cell could ever make
+the server read an arbitrary file.
 
-## Dashboard de administración
+## Administration dashboard
 
-`/{slug}/admin` (solo para usuarios en `admins`) muestra:
+`/{slug}/admin` (only for users in `admins`) shows:
 
-- **Progreso**: filas etiquetadas / total / % / restantes, por usuario.
-- **Acuerdo entre anotadores**: para cada par, % de acuerdo exacto y Cohen's
-  kappa sobre las filas que ambos ya etiquetaron; con 3+ anotadores, además
-  Fleiss' kappa sobre las filas que **todos** ya etiquetaron. Los números son
-  "parciales" mientras falten filas por etiquetar, y pasan a "finales" cuando
-  todos terminan -- es el mismo cálculo en ambos casos, no hay dos rutas de
-  código distintas.
-- **Usuarios y links**: mostrar o rotar el link mágico de cualquier usuario
-  (ver [Compartir acceso](#compartir-acceso)).
-- **Exportar**: botón para descargar `api/admin/export.zip`, que trae:
-  - `consolidated_labels.csv`: un CSV ancho con las columnas base + una
-    columna `label_<user>` / `label_<user>_datetime` por cada anotador.
-  - `stats/progress.json`, `stats/agreement.json`: los mismos números del
-    dashboard, en JSON.
-  - `users/<user>/data.csv`: copia cruda del CSV privado de cada anotador,
-    tal cual está en disco (trazabilidad/auditoría).
+- **Progress**: rows labeled / total / % / remaining, per user.
+- **Inter-annotator agreement**: for each pair, exact-match % and Cohen's
+  kappa over the rows both have already labeled; with 3+ annotators, also
+  Fleiss' kappa over the rows **everyone** has already labeled. The numbers
+  are "partial" while rows are still unlabeled, and become "final" once
+  everyone finishes -- it's the same calculation in both cases, not two
+  separate code paths.
+- **Users and links**: show or rotate any user's magic link (see
+  [Sharing access](#sharing-access)).
+- **Export**: a button to download `api/admin/export.zip`, which contains:
+  - `consolidated_labels.csv`: a wide CSV with the base columns + a
+    `label_<user>` / `label_<user>_datetime` column per annotator.
+  - `stats/progress.json`, `stats/agreement.json`: the same numbers shown
+    on the dashboard, as JSON.
+  - `users/<user>/data.csv`: a raw copy of each annotator's private CSV,
+    as it sits on disk (traceability/audit).
 
-## Seguridad / operación: `.cookie_signing_key`
+## Security / operations: `.cookie_signing_key`
 
-`<projects_dir>/.cookie_signing_key` es la clave con la que se firman
-**todas** las cookies de sesión de **todos** los proyectos servidos desde ese
-`--projects-dir` (no es por proyecto ni por usuario).
+`<projects_dir>/.cookie_signing_key` is the key used to sign **every**
+session cookie for **every** project served from that `--projects-dir` (it's
+not per-project or per-user).
 
-- **Generación**: automática, con `secrets.token_hex(32)` y `chmod 600`, la
-  primera vez que arranca `annotator-serve` contra un `--projects-dir` que
-  todavía no tiene ese archivo. No requiere ninguna acción manual.
-- **Persistencia**: en arranques posteriores se reutiliza tal cual -- nunca
-  se regenera sola, para no invalidar sesiones activas en cada reinicio.
-- **Regeneración manual** (rotar *todas* las sesiones a la vez, p. ej. ante
-  sospecha de filtración):
-  1. Detener `annotator-serve`.
-  2. Borrar `<projects_dir>/.cookie_signing_key`.
-  3. Volver a levantar `annotator-serve` -- se genera una clave nueva
-     automáticamente, igual que en el primer arranque.
-- **Efecto**: todas las cookies de sesión de todos los proyectos quedan
-  invalidadas de inmediato; cada anotador deberá volver a abrir su link
-  mágico `?token=...`, que sigue siendo válido sin cambios (esto NO rota los
-  secrets individuales de `secrets.yaml` -- eso es aparte, por usuario, con
-  `annotator-links --rotate` o el botón "Rotar secret" del dashboard).
-- **Permisos**: el archivo queda `chmod 600`. Si se hacen backups de
-  `--projects-dir`, este archivo cuenta como secreto y debe tratarse con el
-  mismo cuidado que cualquier `secrets.yaml`.
+- **Generation**: automatic, with `secrets.token_hex(32)` and `chmod 600`,
+  the first time `annotator-serve` starts against a `--projects-dir` that
+  doesn't have that file yet. No manual action required.
+- **Persistence**: reused as-is on later startups -- it never regenerates
+  itself, so active sessions aren't invalidated on every restart.
+- **Manual regeneration** (rotate *every* session at once, e.g. on suspected
+  leakage):
+  1. Stop `annotator-serve`.
+  2. Delete `<projects_dir>/.cookie_signing_key`.
+  3. Start `annotator-serve` again -- a new key is generated automatically,
+     same as on first startup.
+- **Effect**: every session cookie for every project is invalidated
+  immediately; each annotator will need to open their magic link
+  `?token=...` again, which is still valid unchanged (this does NOT rotate
+  the individual secrets in `secrets.yaml` -- that's separate, per user,
+  via `annotator-links --rotate` or the "Rotate secret" button on the
+  dashboard).
+- **Permissions**: the file is left `chmod 600`. If `--projects-dir` gets
+  backed up, this file counts as a secret and should be handled with the
+  same care as any `secrets.yaml`.
 
-## Migración desde el flujo viejo
+## Webapp controls
 
-Si ya tenías carpetas por-anotador armadas a mano con el esquema anterior
-(`annotator-serve --csv --labels`, sin este sistema de proyectos): usa ese
-CSV existente (el que traiga las etiquetas ya puestas) como `--input-csv` de
-`annotator-init` para el usuario correspondiente. `ensure_user_workspace`
-solo agrega columnas de label que falten, nunca pisa las que ya existen, así
-que las etiquetas puestas antes se preservan.
-
-## Controles de la webapp
-
-- Panel de etiquetas siempre visible a la izquierda, con el nombre del
-  proyecto y el nombre del anotador arriba.
-- `0`-`9`: elige una etiqueta (queda resaltada, todavía **no** se guarda).
-- `Enter` o el botón "Aceptar y siguiente": confirma la etiqueta elegida,
-  guarda con fecha/hora, y salta a la siguiente fila sin etiquetar.
-- `←` / `→`: navega libremente (para revisar filas ya etiquetadas) sin
-  cambiar nada.
-- El CSV privado del usuario se reescribe en disco en cada etiqueta guardada
-  (escritura atómica: archivo temporal + reemplazo), así que basta con cerrar
-  la pestaña para no perder nada.
-- Al reabrir el link, la webapp salta automáticamente a la primera fila sin
-  etiquetar.
+- The label panel is always visible on the left, with the project name and
+  the annotator's name at the top.
+- `0`-`9`: pick a label (highlighted, **not** saved yet).
+- `Enter` or the "Confirm and next" button: confirms the chosen label,
+  saves it with a timestamp, and jumps to the next unlabeled row.
+- `←` / `→`: navigate freely (to review already-labeled rows) without
+  changing anything.
+- The user's private CSV is rewritten to disk on every saved label (atomic
+  write: temp file + replace), so closing the tab never loses anything.
+- Reopening the link, the webapp automatically jumps to the first unlabeled
+  row.

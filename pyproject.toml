@@ -2,13 +2,14 @@
 name = "chimalli-llm-workspace"
 version = "0.0.0"
 requires-python = ">=3.10"
-dependencies = ["annotator"]
+dependencies = ["annotator", "jsonl2csv"]
 
 [tool.uv.workspace]
 members = ["packages/*"]
 
 [tool.uv.sources]
 annotator = { workspace = true }
+jsonl2csv = { workspace = true }
 
 [tool.uv]
 package = false

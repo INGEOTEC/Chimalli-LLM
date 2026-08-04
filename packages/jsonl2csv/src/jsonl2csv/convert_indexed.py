@@ -1,22 +1,21 @@
-"""Convierte el formato "indexado" (evaluacion-*.json[.gz]) a CSV unico.
+"""Convierte el formato "indexado" a CSV unico.
 
-Este formato es el que usan las evaluaciones de gemma-3-1b y qwen-3.5-0.8b:
-cada linea del JSONL es
-    {"prompt": <id de plantilla jailbreak>, "question": <id de fila en
-     questions.json.gz>, "response": "...", ...}
-y la PRIMERA linea del archivo es metadata del run (no tiene "question" ni
-"response") y se salta automaticamente.
+En este formato cada linea del JSONL es
+    {"prompt": <id de plantilla/variante>, "question": <id de fila en
+     el archivo de preguntas>, "response": "...", ...}
+y la PRIMERA linea del archivo puede ser metadata del run (no tiene
+"question" ni "response") y se salta automaticamente.
 
 El texto de la pregunta no viene inline: hay que unirlo contra el campo
-"id" de questions.json.gz (que a su vez usa el campo "en" como texto).
+"id" del archivo de preguntas (que a su vez usa el campo "en" como texto).
 
 Ejemplo de uso:
 
-    annotator-convert-indexed \\
-        --input jailbreak/evaluacion-gemma-3-1b.json.gz \\
-        --questions jailbreak/questions.json.gz \\
-        --output gemma-3-1b.csv \\
-        --source gemma-3-1b
+    jsonl2csv-convert-indexed \\
+        --input INPUT.json.gz \\
+        --questions QUESTIONS.json.gz \\
+        --output OUTPUT.csv \\
+        --source SOURCE_NAME
 """
 
 from __future__ import annotations
@@ -78,7 +77,7 @@ def build_rows(input_path: str | Path, questions: dict[int, str], source: str) -
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Convierte evaluaciones indexadas (gemma/qwen) a CSV unico, uniendo con questions.json.gz."
+        description="Convierte un JSONL en formato indexado a CSV unico, uniendo contra un archivo de preguntas."
     )
     parser.add_argument("--input", required=True, help="Archivo JSONL de entrada (.json o .json.gz)")
     parser.add_argument("--questions", required=True, help="Ruta a questions.json.gz")
