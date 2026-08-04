@@ -1,17 +1,29 @@
-"""App FastAPI del anotador: sirve la UI y la API que lee/escribe el CSV."""
+"""App FastAPI multi-proyecto: una sola instancia sirve todos los proyectos
+encontrados en --projects-dir, cada uno bajo /{slug}/..., con auth por link
+magico + cookie de sesion (ver web/auth.py) y el CSV privado de cada usuario
+resuelto via web/registry.py + web/state.py.
+"""
 
 from __future__ import annotations
 
+import mimetypes
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from itsdangerous import URLSafeTimedSerializer
 from pydantic import BaseModel
 
-from .state import AnnotationState
+from .admin import compute_stats, load_labels_by_user
+from .auth import COOKIE_NAME, Identity, TokenRedirect, get_registry, require_admin, resolve_identity
+from .export import build_export_zip
+from .registry import ProjectRegistry
+from .rendering import render_column, render_row
+from .secrets_mgmt import build_magic_link, get_or_create_cookie_signing_key, get_user_secret, rotate_user_secret
+from .state import StateCache
 
 PACKAGE_DIR = Path(__file__).parent
 
@@ -20,39 +32,118 @@ class LabelRequest(BaseModel):
     label: str
 
 
-def create_app(csv_path: str | Path, labels: list[str]) -> FastAPI:
-    state = AnnotationState(csv_path, labels)
-    app = FastAPI(title="Anotador de pasajes")
-    app.state.annotation = state
+def create_app(
+    projects_dir: str | Path, workdir_root: str | Path, cookie_secure: bool = False
+) -> FastAPI:
+    projects_dir = Path(projects_dir)
+    workdir_root = Path(workdir_root)
+    projects_dir.mkdir(parents=True, exist_ok=True)
+
+    app = FastAPI(title="Anotador")
+    app.state.registry = ProjectRegistry(projects_dir, workdir_root)
+    app.state.registry.refresh()
+    app.state.state_cache = StateCache()
+    app.state.cookie_secure = cookie_secure
+    signing_key = get_or_create_cookie_signing_key(projects_dir)
+    app.state.cookie_serializer = URLSafeTimedSerializer(signing_key.decode("ascii"))
+
     app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
 
+    @app.exception_handler(TokenRedirect)
+    def handle_token_redirect(request: Request, exc: TokenRedirect):
+        response = RedirectResponse(url=exc.url, status_code=303)
+        response.set_cookie(
+            COOKIE_NAME,
+            exc.cookie_value,
+            httponly=True,
+            samesite="lax",
+            secure=exc.cookie_secure,
+            max_age=exc.max_age,
+        )
+        return response
+
     @app.get("/", response_class=HTMLResponse)
-    def index(request: Request):
+    def root_index(request: Request, registry: ProjectRegistry = Depends(get_registry)):
+        projects = sorted(registry.all_projects(), key=lambda p: p.name.lower())
+        return templates.TemplateResponse(request, "projects_index.html", {"projects": projects})
+
+    @app.get("/{slug}/", response_class=HTMLResponse)
+    def project_index(slug: str, request: Request, identity: Identity = Depends(resolve_identity)):
+        project = identity.project
         return templates.TemplateResponse(
             request,
             "index.html",
-            {"labels": labels, "csv_path": str(state.csv_path)},
+            {
+                "labels": project.labels,
+                "user_name": identity.user.name,
+                "project_name": project.name,
+                "csv_path": str(identity.user.data_csv),
+                "is_admin": identity.user.is_admin,
+                "slug": project.url,
+                "theme": project.theme,
+                "layout": project.layout,
+            },
         )
 
-    @app.get("/api/state")
-    def get_state():
+    @app.get("/{slug}/api/state")
+    def api_state(slug: str, identity: Identity = Depends(resolve_identity)):
+        project = identity.project
+        state = app.state.state_cache.get_or_create(project, identity.user)
         return {
             "total": state.total(),
             "labeled_count": state.labeled_count(),
             "current_index": state.first_unlabeled_index(),
             "labels": state.labels,
+            "display_columns": project.display_columns,
+            "column_labels": project.column_labels,
+            "label_column": project.label_column,
+            "label_datetime_column": project.label_datetime_column,
         }
 
-    @app.get("/api/rows/{index}")
-    def get_row(index: int):
+    @app.get("/{slug}/api/rows/{index}")
+    def api_row(slug: str, index: int, identity: Identity = Depends(resolve_identity)):
+        project = identity.project
+        state = app.state.state_cache.get_or_create(project, identity.user)
         try:
-            return state.get_row(index)
+            row = state.get_row(index)
         except IndexError:
             raise HTTPException(status_code=404, detail="Fila fuera de rango")
+        return render_row(
+            row, index, project.display_columns, project.column_types,
+            project.workdir, project.render_cache_dir,
+        )
 
-    @app.post("/api/rows/{index}/label")
-    def set_label(index: int, body: LabelRequest):
+    @app.get("/{slug}/api/rows/{index}/render/{column}")
+    def api_row_asset(slug: str, index: int, column: str, identity: Identity = Depends(resolve_identity)):
+        project = identity.project
+        if column not in project.display_columns:
+            raise HTTPException(status_code=404, detail="Columna desconocida")
+        state = app.state.state_cache.get_or_create(project, identity.user)
+        try:
+            row = state.get_row(index)
+        except IndexError:
+            raise HTTPException(status_code=404, detail="Fila fuera de rango")
+        result = render_column(
+            row, index, column, project.column_types, project.workdir, project.render_cache_dir
+        )
+        if result.error or result.source_path is None:
+            raise HTTPException(status_code=404, detail=result.error or "No es una columna de tipo asset")
+        if not result.source_path.is_file():
+            raise HTTPException(status_code=500, detail="No se pudo generar el artefacto")
+        media_type, _ = mimetypes.guess_type(str(result.source_path))
+        return FileResponse(
+            result.source_path,
+            media_type=media_type or result.mime.value,
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+
+    @app.post("/{slug}/api/rows/{index}/label")
+    def api_set_label(
+        slug: str, index: int, body: LabelRequest, identity: Identity = Depends(resolve_identity)
+    ):
+        project = identity.project
+        state = app.state.state_cache.get_or_create(project, identity.user)
         try:
             when = datetime.now().isoformat(timespec="seconds")
             row = state.set_label(index, body.label, when)
@@ -60,10 +151,58 @@ def create_app(csv_path: str | Path, labels: list[str]) -> FastAPI:
             raise HTTPException(status_code=404, detail="Fila fuera de rango")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+        rendered_row = render_row(
+            row, index, project.display_columns, project.column_types,
+            project.workdir, project.render_cache_dir,
+        )
         return {
-            "row": row,
+            "row": rendered_row,
             "labeled_count": state.labeled_count(),
             "next_unlabeled_index": state.next_unlabeled_index(index),
         }
+
+    @app.get("/{slug}/admin", response_class=HTMLResponse)
+    def admin_index(slug: str, request: Request, identity: Identity = Depends(require_admin)):
+        return templates.TemplateResponse(
+            request,
+            "admin.html",
+            {"project_name": identity.project.name, "slug": identity.project.url, "theme": identity.project.theme},
+        )
+
+    @app.get("/{slug}/api/admin/stats")
+    def api_admin_stats(slug: str, identity: Identity = Depends(require_admin)):
+        labels_by_user = load_labels_by_user(identity.project)
+        return compute_stats(identity.project, labels_by_user)
+
+    @app.get("/{slug}/api/admin/export.zip")
+    def api_admin_export(slug: str, identity: Identity = Depends(require_admin)):
+        zip_bytes = build_export_zip(identity.project)
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+        filename = f"{identity.project.url}-export-{stamp}.zip"
+        return Response(
+            content=zip_bytes,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/{slug}/api/admin/users/{user_id}/link")
+    def api_admin_user_link(
+        slug: str, user_id: str, request: Request, identity: Identity = Depends(require_admin)
+    ):
+        project = identity.project
+        if user_id not in project.users:
+            raise HTTPException(status_code=404, detail="Usuario desconocido")
+        secret = get_user_secret(project, user_id)
+        return {"link": build_magic_link(str(request.base_url), project.url, secret)}
+
+    @app.post("/{slug}/api/admin/users/{user_id}/rotate-secret")
+    def api_admin_rotate_secret(
+        slug: str, user_id: str, request: Request, identity: Identity = Depends(require_admin)
+    ):
+        project = identity.project
+        if user_id not in project.users:
+            raise HTTPException(status_code=404, detail="Usuario desconocido")
+        secret = rotate_user_secret(project, user_id)
+        return {"link": build_magic_link(str(request.base_url), project.url, secret)}
 
     return app

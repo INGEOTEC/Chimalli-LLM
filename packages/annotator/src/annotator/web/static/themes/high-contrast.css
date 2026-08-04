@@ -1,0 +1,38 @@
+/* Tema de alto contraste: blanco/negro puros, colores de acento saturados,
+   pensado para accesibilidad (WCAG AA/AAA) mas que para estetica. */
+:root {
+  --sidebar-bg: #000000;
+  --sidebar-fg: #ffffff;
+  --sidebar-muted: #e0e0e0;
+  --sidebar-border: #ffffff;
+  --sidebar-field-bg: #000000;
+  --sidebar-instructions: #ffffff;
+
+  --content-bg: #ffffff;
+  --content-fg: #000000;
+
+  --panel-bg: #ffffff;
+  --panel-shadow: rgba(0, 0, 0, 0.4);
+  --panel-heading: #000000;
+  --table-border: #000000;
+
+  --accent: #ffdd00;
+  --accent-hover: #e6c700;
+  --accent-active: #ccb100;
+  --accent-fg: #000000;
+  --pending: #ff8800;
+  --saved-bg: #003300;
+  --error: #ff0000;
+  --link: #00aaff;
+  --csv-path: #000000;
+}
+
+/* En este tema los bordes deben verse siempre, no solo insinuarse. */
+.label-button {
+  border-width: 3px;
+}
+
+.panel {
+  border: 2px solid var(--content-fg);
+  box-shadow: none;
+}

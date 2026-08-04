@@ -1,0 +1,29 @@
+/* Tema calido/sepia (paleta Solarized), pensado para sesiones largas de
+   lectura -- menos contraste duro que el tema claro o el oscuro por
+   defecto. */
+:root {
+  --sidebar-bg: #073642;
+  --sidebar-fg: #eee8d5;
+  --sidebar-muted: #93a1a1;
+  --sidebar-border: #586e75;
+  --sidebar-field-bg: #08414d;
+  --sidebar-instructions: #93a1a1;
+
+  --content-bg: #fdf6e3;
+  --content-fg: #073642;
+
+  --panel-bg: #eee8d5;
+  --panel-shadow: rgba(7, 54, 66, 0.15);
+  --panel-heading: #657b83;
+  --table-border: #d3cbb7;
+
+  --accent: #2aa198;
+  --accent-hover: #24897f;
+  --accent-active: #1e7168;
+  --accent-fg: #fdf6e3;
+  --pending: #b58900;
+  --saved-bg: #223b23;
+  --error: #dc322f;
+  --link: #268bd2;
+  --csv-path: #93a1a1;
+}

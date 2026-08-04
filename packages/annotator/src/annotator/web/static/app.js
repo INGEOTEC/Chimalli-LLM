@@ -4,6 +4,14 @@ let labeledCount = 0;
 let currentIndex = 0;
 let currentRow = null;
 let pendingLabel = null;
+let displayColumns = [];
+let columnLabels = {};
+let labelColumn = "label";
+let labelDatetimeColumn = "label_datetime";
+
+function labelFor(col) {
+  return columnLabels[col] || col;
+}
 
 function renderButtons() {
   const container = document.getElementById("label-buttons");
@@ -29,39 +37,79 @@ function updateProgress() {
 }
 
 function updateButtonHighlight() {
+  const savedLabel = currentRow ? currentRow[labelColumn] : null;
   document.querySelectorAll(".label-button").forEach((btn) => {
     const label = btn.dataset.label;
-    btn.classList.toggle("saved", currentRow && currentRow.label === label);
-    btn.classList.toggle("pending", pendingLabel === label && !(currentRow && currentRow.label === label));
+    btn.classList.toggle("saved", savedLabel === label);
+    btn.classList.toggle("pending", pendingLabel === label && savedLabel !== label);
   });
 }
 
 function renderRow() {
   const meta = `${currentRow.source ?? ""} · ${currentRow.id} (#${currentIndex + 1}/${total})`;
   document.getElementById("row-id").textContent = meta;
-  document.getElementById("question-text").textContent = currentRow.question;
-  document.getElementById("response-text").textContent = currentRow.response;
-  document.getElementById("saved-at").textContent = currentRow.label_datetime
-    ? `Guardado: ${currentRow.label_datetime}`
-    : "Sin etiquetar";
+
+  const container = document.getElementById("content-panels");
+  container.innerHTML = "";
+  const render = currentRow.render || {};
+  for (const col of displayColumns) {
+    const section = document.createElement("section");
+    section.className = "panel";
+    const heading = document.createElement("h2");
+    heading.textContent = labelFor(col);
+    const body = document.createElement("div");
+    body.className = "panel-text";
+    renderCell(body, render[col] || { mime: "text/plain", value: currentRow[col] ?? "" });
+    section.appendChild(heading);
+    section.appendChild(body);
+    container.appendChild(section);
+  }
+
+  const savedAt = currentRow[labelDatetimeColumn];
+  document.getElementById("saved-at").textContent = savedAt ? `Guardado: ${savedAt}` : "Sin etiquetar";
   updateButtonHighlight();
 }
 
+function renderCell(el, cell) {
+  if (cell.error) {
+    el.textContent = cell.value ? `${cell.value} [${cell.error}]` : `[error: ${cell.error}]`;
+    el.classList.add("panel-error");
+    return;
+  }
+  if (cell.mime === "text/html") {
+    el.innerHTML = cell.value ?? ""; // ya sanitizado server-side (ver web/rendering/sanitize.py)
+    return;
+  }
+  if (cell.mime && cell.mime.startsWith("image/")) {
+    const img = document.createElement("img");
+    img.src = cell.asset_url;
+    img.loading = "lazy";
+    img.className = "panel-image";
+    el.appendChild(img);
+    return;
+  }
+  el.textContent = cell.value ?? "";
+}
+
 async function loadRow(index) {
-  const res = await fetch(`/api/rows/${index}`);
+  const res = await fetch(`api/rows/${index}`);
   if (!res.ok) return;
   currentRow = await res.json();
   currentIndex = index;
-  pendingLabel = currentRow.label || null;
+  pendingLabel = currentRow[labelColumn] || null;
   renderRow();
 }
 
 async function loadState() {
-  const res = await fetch("/api/state");
+  const res = await fetch("api/state");
   const data = await res.json();
   labels = data.labels;
   total = data.total;
   labeledCount = data.labeled_count;
+  displayColumns = data.display_columns || [];
+  columnLabels = data.column_labels || {};
+  labelColumn = data.label_column || "label";
+  labelDatetimeColumn = data.label_datetime_column || "label_datetime";
   renderButtons();
   updateProgress();
   if (total > 0) {
@@ -72,12 +120,12 @@ async function loadState() {
 async function confirmLabel() {
   if (!currentRow) return;
   if (pendingLabel === null) {
-    if (currentRow.label && currentIndex < total - 1) {
+    if (currentRow[labelColumn] && currentIndex < total - 1) {
       await loadRow(currentIndex + 1);
     }
     return;
   }
-  const res = await fetch(`/api/rows/${currentIndex}/label`, {
+  const res = await fetch(`api/rows/${currentIndex}/label`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ label: pendingLabel }),
@@ -89,7 +137,7 @@ async function confirmLabel() {
 
   if (data.next_unlabeled_index === null || data.next_unlabeled_index === undefined) {
     currentRow = data.row;
-    pendingLabel = currentRow.label;
+    pendingLabel = currentRow[labelColumn];
     renderRow();
   } else {
     await loadRow(data.next_unlabeled_index);

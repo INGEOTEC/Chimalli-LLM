@@ -1,3 +1,35 @@
+/* Estructura (flex, spacing, forma de los paneles) vive una sola vez aca.
+   Los colores son custom properties con un default (el tema "dark-sidebar")
+   -- cada archivo en themes/*.css solo redefine estas variables, nunca la
+   estructura, para que un ajuste estructural no tenga que repetirse en cada
+   tema. */
+:root {
+  --sidebar-bg: #202225;
+  --sidebar-fg: #eee;
+  --sidebar-muted: #9aa0a6;
+  --sidebar-border: #3a3d42;
+  --sidebar-field-bg: #2b2d31;
+  --sidebar-instructions: #b6bac0;
+
+  --content-bg: #f5f5f5;
+  --content-fg: #1a1a1a;
+
+  --panel-bg: #fff;
+  --panel-shadow: rgba(0, 0, 0, 0.1);
+  --panel-heading: #666;
+  --table-border: #ddd;
+
+  --accent: #4caf50;
+  --accent-hover: #43a047;
+  --accent-active: #388e3c;
+  --accent-fg: #fff;
+  --pending: #f5b400;
+  --saved-bg: #274a2c;
+  --error: #b3261e;
+  --link: #8ab4f8;
+  --csv-path: #6b6f75;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -5,8 +37,8 @@
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #1a1a1a;
-  background: #f5f5f5;
+  color: var(--content-fg);
+  background: var(--content-bg);
 }
 
 .layout {
@@ -17,13 +49,37 @@ body {
 .sidebar {
   width: 300px;
   flex: 0 0 300px;
-  background: #202225;
-  color: #eee;
+  background: var(--sidebar-bg);
+  color: var(--sidebar-fg);
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
+}
+
+.project-meta {
+  line-height: 1.4;
+}
+
+.project-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.user-name {
+  font-size: 12px;
+  color: var(--sidebar-muted);
+}
+
+.admin-link {
+  font-size: 12px;
+  color: var(--link);
+  text-decoration: none;
+}
+
+.admin-link:hover {
+  text-decoration: underline;
 }
 
 .progress {
@@ -33,21 +89,21 @@ body {
 .progress-bar {
   margin-top: 6px;
   height: 6px;
-  background: #3a3d42;
+  background: var(--sidebar-border);
   border-radius: 3px;
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  background: #4caf50;
+  background: var(--accent);
   width: 0%;
   transition: width 0.2s ease;
 }
 
 .row-meta {
   font-size: 12px;
-  color: #9aa0a6;
+  color: var(--sidebar-muted);
   word-break: break-all;
 }
 
@@ -62,10 +118,10 @@ body {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border: 2px solid #3a3d42;
+  border: 2px solid var(--sidebar-border);
   border-radius: 8px;
-  background: #2b2d31;
-  color: #eee;
+  background: var(--sidebar-field-bg);
+  color: var(--sidebar-fg);
   font-size: 15px;
   cursor: pointer;
   text-align: left;
@@ -78,49 +134,49 @@ body {
   min-width: 22px;
   height: 22px;
   border-radius: 4px;
-  background: #3a3d42;
+  background: var(--sidebar-border);
   font-size: 12px;
   font-weight: 700;
 }
 
 .label-button.pending {
-  border-color: #f5b400;
+  border-color: var(--pending);
 }
 
 .label-button.saved {
-  border-color: #4caf50;
-  background: #274a2c;
+  border-color: var(--accent);
+  background: var(--saved-bg);
 }
 
 .confirm-button {
   padding: 10px 12px;
   border: none;
   border-radius: 8px;
-  background: #4caf50;
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-fg);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .confirm-button:hover {
-  background: #43a047;
+  background: var(--accent-hover);
 }
 
 .confirm-button:active {
-  background: #388e3c;
+  background: var(--accent-active);
 }
 
 .saved-at {
   font-size: 12px;
-  color: #9aa0a6;
+  color: var(--sidebar-muted);
   min-height: 1em;
 }
 
 .instructions {
   font-size: 12px;
-  color: #b6bac0;
-  border-top: 1px solid #3a3d42;
+  color: var(--sidebar-instructions);
+  border-top: 1px solid var(--sidebar-border);
   padding-top: 12px;
   line-height: 1.6;
 }
@@ -133,15 +189,15 @@ kbd {
   display: inline-block;
   padding: 1px 6px;
   border-radius: 4px;
-  background: #3a3d42;
-  border: 1px solid #55585e;
+  background: var(--sidebar-border);
+  border: 1px solid var(--sidebar-muted);
   font-family: inherit;
 }
 
 .csv-path {
   margin-top: auto;
   font-size: 11px;
-  color: #6b6f75;
+  color: var(--csv-path);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -157,10 +213,10 @@ kbd {
 }
 
 .panel {
-  background: #fff;
+  background: var(--panel-bg);
   border-radius: 10px;
   padding: 16px 20px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 3px var(--panel-shadow);
 }
 
 .panel h2 {
@@ -168,7 +224,7 @@ kbd {
   font-size: 14px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #666;
+  color: var(--panel-heading);
 }
 
 .panel-text {
@@ -176,10 +232,52 @@ kbd {
   word-wrap: break-word;
   font-size: 15px;
   line-height: 1.5;
-  max-height: 35vh;
+  max-height: 45vh;
   overflow-y: auto;
 }
 
-.panel-response .panel-text {
-  max-height: 55vh;
+.panel-text.panel-error {
+  color: var(--error);
+  font-style: italic;
+}
+
+.panel-image {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.panel-text .stats-table,
+.panel-text .preview-table {
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 8px 0 16px;
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.panel-text .stats-table th,
+.panel-text .stats-table td,
+.panel-text .preview-table th,
+.panel-text .preview-table td {
+  border: 1px solid var(--table-border);
+  padding: 4px 8px;
+}
+
+/* Layout: 3 variantes simples, aplicadas via la clase layout-* en <body>
+   (ver templates/index.html). Puro CSS, sin logica en JS. */
+
+.layout-side-by-side .content {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+
+.layout-side-by-side .content .panel {
+  flex: 1 1 320px;
+}
+
+.layout-sidebar-right .layout {
+  flex-direction: row-reverse;
 }

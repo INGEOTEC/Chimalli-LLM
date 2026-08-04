@@ -1,0 +1,31 @@
+/* Tema por defecto: sidebar oscuro, contenido claro (el look original de la
+   herramienta). Redefine explicitamente las mismas variables que ya trae
+   :root en styles.css -- existe como archivo real (no vacio) para que
+   elegir "dark-sidebar" en ui.theme sea una decision explicita, no un
+   "no elegir tema". */
+:root {
+  --sidebar-bg: #202225;
+  --sidebar-fg: #eee;
+  --sidebar-muted: #9aa0a6;
+  --sidebar-border: #3a3d42;
+  --sidebar-field-bg: #2b2d31;
+  --sidebar-instructions: #b6bac0;
+
+  --content-bg: #f5f5f5;
+  --content-fg: #1a1a1a;
+
+  --panel-bg: #fff;
+  --panel-shadow: rgba(0, 0, 0, 0.1);
+  --panel-heading: #666;
+  --table-border: #ddd;
+
+  --accent: #4caf50;
+  --accent-hover: #43a047;
+  --accent-active: #388e3c;
+  --accent-fg: #fff;
+  --pending: #f5b400;
+  --saved-bg: #274a2c;
+  --error: #b3261e;
+  --link: #8ab4f8;
+  --csv-path: #6b6f75;
+}

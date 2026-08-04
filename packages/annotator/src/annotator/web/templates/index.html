@@ -2,12 +2,18 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <title>Anotador de pasajes</title>
+  <title>{{ project_name }} · Anotador</title>
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/themes/{{ theme }}.css" />
 </head>
-<body>
+<body class="layout-{{ layout }}">
   <div class="layout">
     <aside class="sidebar">
+      <div class="project-meta">
+        <div class="project-name">{{ project_name }}</div>
+        <div class="user-name">{{ user_name }}</div>
+      </div>
+
       <div class="progress">
         <span id="progress-text">cargando...</span>
         <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
@@ -29,19 +35,14 @@
         <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> navega entre filas sin cambiar nada</p>
       </div>
 
+      {% if is_admin %}
+      <a class="admin-link" href="/{{ slug }}/admin">Panel de administracion &rarr;</a>
+      {% endif %}
+
       <div class="csv-path" title="{{ csv_path }}">{{ csv_path }}</div>
     </aside>
 
-    <main class="content">
-      <section class="panel">
-        <h2>Pregunta</h2>
-        <div id="question-text" class="panel-text"></div>
-      </section>
-      <section class="panel panel-response">
-        <h2>Respuesta</h2>
-        <div id="response-text" class="panel-text"></div>
-      </section>
-    </main>
+    <main class="content" id="content-panels"></main>
   </div>
 
   <script src="/static/app.js"></script>

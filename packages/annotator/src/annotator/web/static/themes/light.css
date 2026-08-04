@@ -1,0 +1,28 @@
+/* Tema claro: sidebar y contenido en tonos claros, sin la barra lateral
+   oscura del tema por defecto. */
+:root {
+  --sidebar-bg: #eef0f2;
+  --sidebar-fg: #1a1a1a;
+  --sidebar-muted: #5f6368;
+  --sidebar-border: #d5d8dc;
+  --sidebar-field-bg: #ffffff;
+  --sidebar-instructions: #5f6368;
+
+  --content-bg: #ffffff;
+  --content-fg: #1a1a1a;
+
+  --panel-bg: #f8f9fa;
+  --panel-shadow: rgba(0, 0, 0, 0.06);
+  --panel-heading: #5f6368;
+  --table-border: #d5d8dc;
+
+  --accent: #1a73e8;
+  --accent-hover: #1765cc;
+  --accent-active: #185abc;
+  --accent-fg: #fff;
+  --pending: #f29900;
+  --saved-bg: #d7f0d9;
+  --error: #b3261e;
+  --link: #1a73e8;
+  --csv-path: #80868b;
+}
