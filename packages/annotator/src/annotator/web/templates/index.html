@@ -23,16 +23,21 @@
         <span id="row-id" class="row-id"></span>
       </div>
 
-      <div id="label-buttons" class="label-buttons"></div>
+      <div id="active-group-indicator" class="active-group-indicator" hidden>
+        Activo: <strong id="active-group-name"></strong> <span class="hint">(Tab para cambiar)</span>
+      </div>
+
+      <div id="output-controls" class="output-controls"></div>
 
       <button id="confirm-button" type="button" class="confirm-button">Aceptar y siguiente</button>
 
       <div id="saved-at" class="saved-at"></div>
 
       <div class="instructions">
-        <p><kbd>0</kbd>-<kbd>9</kbd> elige una etiqueta (sin guardar todavia)</p>
-        <p><kbd>Enter</kbd> o el boton "Aceptar y siguiente" confirma la etiqueta elegida y pasa al siguiente sin etiquetar</p>
-        <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> navega entre filas sin cambiar nada</p>
+        <p id="instructions-digits"><kbd>0</kbd>-<kbd>9</kbd> elige/alterna una opcion en el grupo activo (sin guardar todavia)</p>
+        <p id="instructions-tab" hidden><kbd>Tab</kbd> cambia cual grupo de opciones esta activo (resaltado arriba)</p>
+        <p><kbd>Enter</kbd> o el boton "Aceptar y siguiente" confirma todo lo pendiente y pasa a la siguiente fila sin completar</p>
+        <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> navega entre filas (pide confirmacion si hay cambios sin guardar)</p>
       </div>
 
       {% if is_admin %}

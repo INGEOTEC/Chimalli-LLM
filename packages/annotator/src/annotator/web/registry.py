@@ -1,11 +1,11 @@
-"""Project registry: loads/validates the <slug>.config.yaml +
-<slug>.secrets.yaml pairs from --projects-dir, and exposes cheap lookups by
+"""Project registry: loads/validates the <slug>.config.toml +
+<slug>.secrets.toml pairs from --projects-dir, and exposes cheap lookups by
 slug/uuid.
 
 `ProjectRegistry.refresh()` is called at the start of every request (see
 web/auth.py); it does a cheap scandir of --projects-dir and only re-parses
 the pairs whose mtime changed since the last refresh. Swapping the live
-dict is atomic under a short lock; YAML parsing/validation never happens
+dict is atomic under a short lock; TOML parsing/validation never happens
 inside the lock.
 """
 
@@ -20,16 +20,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
+import tomlkit
 
+from .outputs import OutputColumnConfig, OutputColumnError, OutputKind, parse_output_columns
 from .rendering import HANDLER_REGISTRY
 from .rendering.types import ColumnTypeConfig, HandlerKind, parse_column_types
 from .uuids import compute_project_uuid, compute_user_uuid, is_valid_slug
 
 logger = logging.getLogger("annotator.registry")
 
-CONFIG_SUFFIX = ".config.yaml"
-SECRETS_SUFFIX = ".secrets.yaml"
+CONFIG_SUFFIX = ".config.toml"
+SECRETS_SUFFIX = ".secrets.toml"
+LEGACY_CONFIG_SUFFIX = ".config.yaml"
+LEGACY_SECRETS_SUFFIX = ".secrets.yaml"
 
 VALID_THEMES = {"dark-sidebar", "light", "high-contrast", "solarized"}
 VALID_LAYOUTS = {"stacked", "side-by-side", "sidebar-right"}
@@ -60,9 +63,7 @@ class ProjectRecord:
     sample_columns: list[str]
     display_columns: list[str]
     column_labels: dict[str, str]
-    label_column: str
-    label_datetime_column: str
-    labels: list[str]
+    output_columns: list[OutputColumnConfig]
     column_types: dict[str, ColumnTypeConfig]
     theme: str
     layout: str
@@ -83,11 +84,9 @@ class ProjectConfigError(ValueError):
     """Invalid config/secrets -- the whole project doesn't get mounted."""
 
 
-def _load_yaml(path: Path) -> dict[str, Any]:
+def _load_toml(path: Path) -> dict[str, Any]:
     with open(path, "rt", encoding="utf-8") as fh:
-        data = yaml.safe_load(fh)
-    if not isinstance(data, dict):
-        raise ProjectConfigError(f"{path}: the YAML root must be a mapping")
+        data = tomlkit.parse(fh.read())
     return data
 
 
@@ -99,8 +98,8 @@ def load_project(
     don't match, invalid url/slugs). Individual users with an invalid uuid
     are dropped with a warning, they don't bring down the whole project.
     """
-    config = _load_yaml(config_path)
-    secrets_doc = _load_yaml(secrets_path)
+    config = _load_toml(config_path)
+    secrets_doc = _load_toml(secrets_path)
 
     url = config.get("url")
     if not url or not is_valid_slug(url):
@@ -143,13 +142,6 @@ def load_project(
     if not sample_columns:
         raise ProjectConfigError(f"{config_path}: dataset.sample_columns cannot be empty")
     display_columns = list(dataset.get("display_columns") or sample_columns)
-    label_column = dataset.get("label_column", "label")
-    label_datetime_column = dataset.get("label_datetime_column", "label_datetime")
-    labels = list(dataset.get("labels") or [])
-    if not labels or len(labels) > 10:
-        raise ProjectConfigError(
-            f"{config_path}: dataset.labels must have between 1 and 10 elements"
-        )
     column_labels = dict(dataset.get("column_labels") or {})
     column_types = parse_column_types(dataset.get("column_types"))
     for col, cfg in column_types.items():
@@ -159,6 +151,41 @@ def load_project(
                 f"{config_path}: dataset.column_types.{col} references an unknown "
                 f"handler: {name!r}"
             )
+
+    try:
+        output_columns = parse_output_columns(dataset.get("output_columns"))
+    except OutputColumnError as exc:
+        raise ProjectConfigError(f"{config_path}: {exc}") from exc
+    if not output_columns:
+        raise ProjectConfigError(f"{config_path}: dataset.output_columns cannot be empty")
+
+    reserved = set(sample_columns) | set(display_columns)
+    claimed: dict[str, str] = {}
+    for col in output_columns:
+        for field_name in (col.name, col.datetime_column):
+            if field_name in reserved:
+                raise ProjectConfigError(
+                    f"{config_path}: output column {col.name!r} uses {field_name!r}, "
+                    "which collides with a sample/display column"
+                )
+            if field_name in claimed:
+                raise ProjectConfigError(
+                    f"{config_path}: output columns {col.name!r} and {claimed[field_name]!r} "
+                    f"both claim the CSV column {field_name!r}"
+                )
+            claimed[field_name] = col.name
+        if col.kind is OutputKind.BBOX:
+            if col.source_column not in display_columns:
+                raise ProjectConfigError(
+                    f"{config_path}: output column {col.name!r} (bbox) source_column "
+                    f"{col.source_column!r} must be one of dataset.display_columns"
+                )
+            source_cfg = column_types.get(col.source_column)
+            if source_cfg is None or source_cfg.kind is not HandlerKind.IMAGE:
+                raise ProjectConfigError(
+                    f"{config_path}: output column {col.name!r} (bbox) source_column "
+                    f"{col.source_column!r} must have column_types.{col.source_column}.kind = \"image\""
+                )
 
     ui = config.get("ui") or {}
     theme = ui.get("theme", DEFAULT_THEME)
@@ -241,9 +268,7 @@ def load_project(
         sample_columns=sample_columns,
         display_columns=display_columns,
         column_labels=column_labels,
-        label_column=label_column,
-        label_datetime_column=label_datetime_column,
-        labels=labels,
+        output_columns=output_columns,
         column_types=column_types,
         theme=theme,
         layout=layout,
@@ -266,12 +291,24 @@ class ProjectRegistry:
         self._projects: dict[str, ProjectRecord] = {}
         self._projects_by_uuid: dict[uuid_mod.UUID, ProjectRecord] = {}
         self._mtimes: dict[str, tuple[float, float]] = {}
+        self._warned_legacy: set[str] = set()
+        self.last_reloaded_uuids: set[uuid_mod.UUID] = set()
 
     def refresh(self) -> bool:
         """Reloads projects whose config/secrets changed and unmounts the
         ones that no longer have both files. Returns True if anything
         changed (so the caller can decide whether it's worth, for example,
-        purging derived caches like web/state.py's StateCache)."""
+        purging derived caches like web/state.py's StateCache).
+
+        `self.last_reloaded_uuids` is set to the uuids of every project that
+        was actually (re)parsed on this call -- not just ones that were
+        added/removed. A project whose dataset.* config changed (e.g. its
+        output_columns) but whose uuid/users stayed the same still needs any
+        cached AnnotationState for it purged, since sample_columns/
+        output_columns are baked into that cached object at construction
+        time (see web/auth.py, the only caller, which uses this to evict
+        StateCache entries precisely)."""
+        self.last_reloaded_uuids = set()
         if not self.projects_dir.is_dir():
             logger.warning("projects_dir doesn't exist: %s", self.projects_dir)
             return False
@@ -288,6 +325,12 @@ class ProjectRegistry:
                 stem = entry.name[: -len(SECRETS_SUFFIX)]
                 config_path, secrets_path = pairs.get(stem, (None, None))
                 pairs[stem] = (config_path, Path(entry.path))
+            elif entry.name.endswith(LEGACY_CONFIG_SUFFIX) or entry.name.endswith(LEGACY_SECRETS_SUFFIX):
+                if entry.name not in self._warned_legacy:
+                    self._warned_legacy.add(entry.name)
+                    logger.warning(
+                        "found legacy YAML config %s, ignored -- recreate with annotator-init", entry.name
+                    )
 
         new_mtimes: dict[str, tuple[float, float]] = {}
         stems_needing_reload = []
@@ -332,6 +375,7 @@ class ProjectRegistry:
             # existed; if they never loaded, they simply don't appear in
             # self._projects.
 
+        self.last_reloaded_uuids = {record.uuid for record in loaded.values()}
         return True
 
     def live_project_user_keys(self) -> set[tuple[uuid_mod.UUID, uuid_mod.UUID]]:

@@ -8,13 +8,13 @@ import io
 import json
 import zipfile
 
-from .admin import build_consolidated_csv, compute_stats, load_labels_by_user
+from .admin import build_consolidated_csv, compute_stats, load_output_values_by_user
 from .registry import ProjectRecord
 
 
 def build_export_zip(project: ProjectRecord) -> bytes:
-    labels_by_user = load_labels_by_user(project)
-    stats = compute_stats(project, labels_by_user)
+    values_by_user = load_output_values_by_user(project)
+    stats = compute_stats(project, values_by_user)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:

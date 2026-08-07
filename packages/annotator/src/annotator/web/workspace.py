@@ -1,7 +1,7 @@
 """Auto-provisioning of a user's workspace: creates their private CSV (a
-full copy of the project's input dataset, with label columns ensured) the
-first time it's needed -- either during `annotator-init` or on the first
-successful login of a user added later to config.yaml.
+full copy of the project's input dataset, with every output column ensured)
+the first time it's needed -- either during `annotator-init` or on the first
+successful login of a user added later to config.toml.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ _provision_lock = threading.Lock()
 
 def ensure_user_workspace(project: ProjectRecord, user: UserRecord) -> Path:
     """Idempotent: if user.data_csv already exists, does nothing (just a
-    Path.exists()). Otherwise, copies project.input_csv adding
-    label_column/label_datetime_column if missing, with an atomic write
+    Path.exists()). Otherwise, copies project.input_csv adding every output
+    column's value/datetime columns if missing, with an atomic write
     (tmp + os.replace, same pattern as web/state.py)."""
     if user.data_csv.exists():
         return user.data_csv
@@ -41,12 +41,14 @@ def ensure_user_workspace(project: ProjectRecord, user: UserRecord) -> Path:
                 f"{project.input_csv}: missing required columns {sorted(missing)}"
             )
 
-        for extra in (project.label_column, project.label_datetime_column):
-            if extra not in fieldnames:
-                fieldnames.append(extra)
+        for col in project.output_columns:
+            for extra in (col.name, col.datetime_column):
+                if extra not in fieldnames:
+                    fieldnames.append(extra)
         for row in rows:
-            row.setdefault(project.label_column, "")
-            row.setdefault(project.label_datetime_column, "")
+            for col in project.output_columns:
+                row.setdefault(col.name, "")
+                row.setdefault(col.datetime_column, "")
 
         tmp_path = user.data_csv.with_name(user.data_csv.name + ".tmp")
         with open(tmp_path, "w", newline="", encoding="utf-8") as fh:

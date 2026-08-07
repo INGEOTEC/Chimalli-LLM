@@ -59,10 +59,17 @@ def get_registry(request: Request) -> ProjectRegistry:
     registry: ProjectRegistry = request.app.state.registry
     changed = registry.refresh()
     if changed:
+        state_cache = request.app.state.state_cache
         # A project/user that disappeared from the config shouldn't leave
         # its AnnotationState (and the logical file handle that implies)
         # alive in the StateCache indefinitely.
-        request.app.state.state_cache.evict_keys_not_in(registry.live_project_user_keys())
+        state_cache.evict_keys_not_in(registry.live_project_user_keys())
+        # A project that got reparsed (even if its uuid/users are unchanged)
+        # may have different output_columns/sample_columns now -- those are
+        # baked into an AnnotationState at construction time, so any cached
+        # instance for it must be dropped and lazily rebuilt.
+        for project_uuid in registry.last_reloaded_uuids:
+            state_cache.evict_project(project_uuid)
     return registry
 
 

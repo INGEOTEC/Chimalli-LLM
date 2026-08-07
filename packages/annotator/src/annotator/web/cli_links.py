@@ -2,7 +2,7 @@
 existing project, without recreating it or needing the server to be
 running. Shares its logic (build_magic_link/rotate_user_secret) with the
 equivalent admin dashboard routes (web/app.py), so the CLI and the admin
-dashboard leave secrets.yaml in the same state.
+dashboard leave secrets.toml in the same state.
 """
 
 from __future__ import annotations

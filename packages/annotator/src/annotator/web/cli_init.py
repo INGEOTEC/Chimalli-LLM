@@ -1,6 +1,12 @@
-"""CLI to create a new project: generates <url>.config.yaml +
-<url>.secrets.yaml in --projects-dir, provisions each initial user's
+"""CLI to create a new project: generates <url>.config.toml +
+<url>.secrets.toml in --projects-dir, provisions each initial user's
 workspace, and prints each one's magic link.
+
+The flag-based mode below only creates a single `single_select` output
+column (named "label"), covering the common single-category case. Projects
+needing multiple output columns, multi-select, numeric ranges, or bbox
+should use `--edit` (opens a commented TOML template in your editor) or
+hand-edit the generated config.toml afterwards.
 """
 
 from __future__ import annotations
@@ -8,8 +14,9 @@ from __future__ import annotations
 import argparse
 import csv
 from pathlib import Path
+from typing import Any
 
-import yaml
+import tomlkit
 
 from .registry import CONFIG_SUFFIX, SECRETS_SUFFIX, VALID_LAYOUTS, VALID_THEMES, load_project
 from .secrets_mgmt import build_magic_link, generate_secret
@@ -30,9 +37,63 @@ def _parse_user_arg(raw: str) -> tuple[str, str]:
     return user_id, name
 
 
+def finalize_project(
+    config_doc: dict[str, Any],
+    projects_dir: Path,
+    workdir_root: Path,
+    base_url: str,
+    force: bool,
+) -> None:
+    """Given a fully-specified draft config (plain dict or a tomlkit
+    TOMLDocument -- both support the Mapping access used here), computes
+    uuids, writes <url>.config.toml + <url>.secrets.toml, provisions every
+    user's workspace, and prints magic links. The one code path every
+    annotator-init mode (flag-based today, --edit later) converges on."""
+    url = config_doc["url"]
+    validate_slug(url, "url")
+    project_uuid = compute_project_uuid(url)
+
+    config_path = projects_dir / f"{url}{CONFIG_SUFFIX}"
+    secrets_path = projects_dir / f"{url}{SECRETS_SUFFIX}"
+    if (config_path.exists() or secrets_path.exists()) and not force:
+        raise SystemExit(
+            f"a project with url={url!r} already exists in {projects_dir} "
+            "(use --force to overwrite; this invalidates existing magic links)"
+        )
+
+    config_doc["uuid"] = str(project_uuid)
+
+    secrets_map: dict[str, str] = {}
+    for user_entry in config_doc["users"]:
+        user_id = user_entry["user"]
+        validate_slug(user_id, f"users[{user_id}].user")
+        user_entry["uuid"] = str(compute_user_uuid(project_uuid, user_id))
+        secrets_map[user_id] = generate_secret()
+
+    secrets_doc = {"schema_version": 1, "project_uuid": str(project_uuid), "secrets": secrets_map}
+
+    with open(config_path, "w", encoding="utf-8") as fh:
+        fh.write(tomlkit.dumps(config_doc))
+    with open(secrets_path, "w", encoding="utf-8") as fh:
+        fh.write(tomlkit.dumps(secrets_doc))
+    secrets_path.chmod(0o600)
+    config_path.chmod(0o644)
+
+    project = load_project(config_path, secrets_path, workdir_root)
+    for user in project.users.values():
+        ensure_user_workspace(project, user)
+
+    print(f"Project {url!r} created at {config_path} / {secrets_path}")
+    print(f"Workspaces ready at {project.workdir}")
+    print("Access links:")
+    for user_id, secret in secrets_map.items():
+        name = project.users[user_id].name
+        print(f"  {name} ({user_id}): {build_magic_link(base_url, url, secret)}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Creates a new annotation project.")
-    parser.add_argument("--projects-dir", required=True, help="Directory where the .config.yaml/.secrets.yaml files live")
+    parser.add_argument("--projects-dir", required=True, help="Directory where the .config.toml/.secrets.toml files live")
     parser.add_argument("--workdir-root", required=True, help="Root directory of the per-project/user workspaces")
     parser.add_argument("--name", required=True, help="Display name of the project")
     parser.add_argument("--url", required=True, help="Immutable slug of the project (used in the URL and to derive the uuid)")
@@ -40,8 +101,8 @@ def main() -> None:
     parser.add_argument("--labels", required=True, help="Comma-separated list of labels (max 10, mapped to 0-9)")
     parser.add_argument("--sample-columns", required=True, help="Comma-separated columns required in the input CSV")
     parser.add_argument("--display-columns", default=None, help="Columns to render as panels (default: --sample-columns)")
-    parser.add_argument("--label-column", default="label")
-    parser.add_argument("--label-datetime-column", default="label_datetime")
+    parser.add_argument("--label-column", default="label", help="CSV column name the single_select output column is saved to")
+    parser.add_argument("--label-datetime-column", default=None, help="Default: <label-column>_datetime")
     parser.add_argument(
         "--user", action="append", default=[], type=_parse_user_arg, dest="users",
         help='Initial user: user_id:"Display Name". Repeatable.',
@@ -61,14 +122,6 @@ def main() -> None:
     projects_dir = Path(args.projects_dir)
     projects_dir.mkdir(parents=True, exist_ok=True)
     workdir_root = Path(args.workdir_root)
-
-    config_path = projects_dir / f"{args.url}{CONFIG_SUFFIX}"
-    secrets_path = projects_dir / f"{args.url}{SECRETS_SUFFIX}"
-    if (config_path.exists() or secrets_path.exists()) and not args.force:
-        parser.error(
-            f"a project with url={args.url!r} already exists in {projects_dir} "
-            "(use --force to overwrite; this invalidates existing magic links)"
-        )
 
     input_csv = Path(args.input_csv).resolve()
     if not input_csv.is_file():
@@ -90,60 +143,41 @@ def main() -> None:
     if missing:
         parser.error(f"--input-csv is missing columns {sorted(missing)}")
 
-    project_uuid = compute_project_uuid(args.url)
-
     known_user_ids = {user_id for user_id, _ in args.users}
     unknown_admins = set(args.admins) - known_user_ids
     if unknown_admins:
         parser.error(f"--admin references users not registered with --user: {sorted(unknown_admins)}")
 
-    users_config = []
-    secrets_map = {}
-    for user_id, name in args.users:
+    for user_id, _ in args.users:
         if not is_valid_slug(user_id):
             parser.error(f"invalid --user {user_id!r} (must be a slug: lowercase/digits/hyphen)")
-        user_uuid = compute_user_uuid(project_uuid, user_id)
-        secret = generate_secret()
-        users_config.append({"name": name, "user": user_id, "uuid": str(user_uuid)})
-        secrets_map[user_id] = secret
+
+    users_config = [{"name": name, "user": user_id} for user_id, name in args.users]
+    datetime_column = args.label_datetime_column or f"{args.label_column}_datetime"
 
     config_doc = {
         "schema_version": 1,
         "name": args.name,
-        "uuid": str(project_uuid),
         "url": args.url,
         "dataset": {
             "input_csv": str(input_csv),
             "sample_columns": sample_columns,
             "display_columns": display_columns,
-            "label_column": args.label_column,
-            "label_datetime_column": args.label_datetime_column,
-            "labels": labels,
+            "output_columns": [
+                {
+                    "name": args.label_column,
+                    "datetime_column": datetime_column,
+                    "kind": "single_select",
+                    "choices": labels,
+                }
+            ],
         },
         "ui": {"theme": args.theme, "layout": args.layout},
         "admins": args.admins,
         "users": users_config,
     }
-    secrets_doc = {"schema_version": 1, "project_uuid": str(project_uuid), "secrets": secrets_map}
 
-    with open(config_path, "w", encoding="utf-8") as fh:
-        yaml.safe_dump(config_doc, fh, sort_keys=False)
-    with open(secrets_path, "w", encoding="utf-8") as fh:
-        yaml.safe_dump(secrets_doc, fh, sort_keys=False)
-    secrets_path.chmod(0o600)
-    config_path.chmod(0o644)
-
-    project = load_project(config_path, secrets_path, workdir_root)
-    for user in project.users.values():
-        ensure_user_workspace(project, user)
-
-    print(f"Project {args.url!r} created at {config_path} / {secrets_path}")
-    print(f"Workspaces ready at {project.workdir}")
-    print("Access links:")
-    for user_id, secret in secrets_map.items():
-        name = project.users[user_id].name
-        link = build_magic_link(args.base_url, args.url, secret)
-        print(f"  {name} ({user_id}): {link}")
+    finalize_project(config_doc, projects_dir, workdir_root, args.base_url, args.force)
 
 
 if __name__ == "__main__":

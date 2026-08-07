@@ -9,6 +9,7 @@ from __future__ import annotations
 import mimetypes
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -17,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from itsdangerous import URLSafeTimedSerializer
 from pydantic import BaseModel
 
-from .admin import compute_stats, load_labels_by_user
+from .admin import compute_stats, load_output_values_by_user
 from .auth import COOKIE_NAME, Identity, TokenRedirect, get_registry, require_admin, resolve_identity
 from .export import build_export_zip
 from .registry import ProjectRegistry
@@ -28,8 +29,8 @@ from .state import StateCache
 PACKAGE_DIR = Path(__file__).parent
 
 
-class LabelRequest(BaseModel):
-    label: str
+class SetOutputsRequest(BaseModel):
+    values: dict[str, Any]
 
 
 def create_app(
@@ -75,7 +76,6 @@ def create_app(
             request,
             "index.html",
             {
-                "labels": project.labels,
                 "user_name": identity.user.name,
                 "project_name": project.name,
                 "csv_path": str(identity.user.data_csv),
@@ -94,11 +94,10 @@ def create_app(
             "total": state.total(),
             "labeled_count": state.labeled_count(),
             "current_index": state.first_unlabeled_index(),
-            "labels": state.labels,
             "display_columns": project.display_columns,
             "column_labels": project.column_labels,
-            "label_column": project.label_column,
-            "label_datetime_column": project.label_datetime_column,
+            "output_columns": [c.client_json() for c in project.output_columns],
+            "per_column_labeled_count": state.per_column_counts(),
         }
 
     @app.get("/{slug}/api/rows/{index}")
@@ -138,18 +137,18 @@ def create_app(
             headers={"Cache-Control": "private, max-age=3600"},
         )
 
-    @app.post("/{slug}/api/rows/{index}/label")
-    def api_set_label(
-        slug: str, index: int, body: LabelRequest, identity: Identity = Depends(resolve_identity)
+    @app.post("/{slug}/api/rows/{index}/outputs")
+    def api_set_outputs(
+        slug: str, index: int, body: SetOutputsRequest, identity: Identity = Depends(resolve_identity)
     ):
         project = identity.project
         state = app.state.state_cache.get_or_create(project, identity.user)
         try:
             when = datetime.now().isoformat(timespec="seconds")
-            row = state.set_label(index, body.label, when)
+            row = state.set_values(index, body.values, when)
         except IndexError:
             raise HTTPException(status_code=404, detail="Row out of range")
-        except ValueError as exc:
+        except (KeyError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         rendered_row = render_row(
             row, index, project.display_columns, project.column_types,
@@ -159,6 +158,7 @@ def create_app(
             "row": rendered_row,
             "labeled_count": state.labeled_count(),
             "next_unlabeled_index": state.next_unlabeled_index(index),
+            "per_column_labeled_count": state.per_column_counts(),
         }
 
     @app.get("/{slug}/admin", response_class=HTMLResponse)
@@ -171,8 +171,8 @@ def create_app(
 
     @app.get("/{slug}/api/admin/stats")
     def api_admin_stats(slug: str, identity: Identity = Depends(require_admin)):
-        labels_by_user = load_labels_by_user(identity.project)
-        return compute_stats(identity.project, labels_by_user)
+        values_by_user = load_output_values_by_user(identity.project)
+        return compute_stats(identity.project, values_by_user)
 
     @app.get("/{slug}/api/admin/export.zip")
     def api_admin_export(slug: str, identity: Identity = Depends(require_admin)):
