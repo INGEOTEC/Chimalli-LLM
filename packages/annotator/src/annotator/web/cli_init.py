@@ -18,6 +18,7 @@ from typing import Any
 
 import tomlkit
 
+from .cli_init_edit import edit_until_valid, render_edit_template
 from .registry import CONFIG_SUFFIX, SECRETS_SUFFIX, VALID_LAYOUTS, VALID_THEMES, load_project
 from .secrets_mgmt import build_magic_link, generate_secret
 from .uuids import compute_project_uuid, compute_user_uuid, is_valid_slug, validate_slug
@@ -95,11 +96,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Creates a new annotation project.")
     parser.add_argument("--projects-dir", required=True, help="Directory where the .config.toml/.secrets.toml files live")
     parser.add_argument("--workdir-root", required=True, help="Root directory of the per-project/user workspaces")
-    parser.add_argument("--name", required=True, help="Display name of the project")
-    parser.add_argument("--url", required=True, help="Immutable slug of the project (used in the URL and to derive the uuid)")
+    parser.add_argument(
+        "--edit", action="store_true",
+        help="Open a commented TOML template in your editor instead of specifying every flag below",
+    )
+    parser.add_argument("--name", help="Display name of the project")
+    parser.add_argument("--url", help="Immutable slug of the project (used in the URL and to derive the uuid)")
     parser.add_argument("--input-csv", required=True, help="Input CSV to annotate")
-    parser.add_argument("--labels", required=True, help="Comma-separated list of labels (max 10, mapped to 0-9)")
-    parser.add_argument("--sample-columns", required=True, help="Comma-separated columns required in the input CSV")
+    parser.add_argument("--labels", help="Comma-separated list of labels (max 10, mapped to 0-9)")
+    parser.add_argument("--sample-columns", help="Comma-separated columns required in the input CSV")
     parser.add_argument("--display-columns", default=None, help="Columns to render as panels (default: --sample-columns)")
     parser.add_argument("--label-column", default="label", help="CSV column name the single_select output column is saved to")
     parser.add_argument("--label-datetime-column", default=None, help="Default: <label-column>_datetime")
@@ -114,11 +119,6 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", help="Overwrites an existing project (regenerates every secret; invalidates old links)")
     args = parser.parse_args()
 
-    if not args.users:
-        parser.error("at least one --user is required")
-
-    validate_slug(args.url, "--url")
-
     projects_dir = Path(args.projects_dir)
     projects_dir.mkdir(parents=True, exist_ok=True)
     workdir_root = Path(args.workdir_root)
@@ -126,6 +126,33 @@ def main() -> None:
     input_csv = Path(args.input_csv).resolve()
     if not input_csv.is_file():
         parser.error(f"--input-csv doesn't exist: {input_csv}")
+
+    if args.edit:
+        content_flags = (args.name, args.url, args.labels, args.sample_columns, args.display_columns, args.users, args.admins)
+        if any(content_flags):
+            parser.error(
+                "--edit is mutually exclusive with --name/--url/--labels/--sample-columns/"
+                "--display-columns/--user/--admin"
+            )
+        with open(input_csv, "rt", newline="", encoding="utf-8") as fh:
+            header = list(csv.DictReader(fh).fieldnames or [])
+        template_text = render_edit_template(input_csv, header)
+        config_doc = edit_until_valid(template_text)
+        finalize_project(config_doc, projects_dir, workdir_root, args.base_url, args.force)
+        return
+
+    if not args.url:
+        parser.error("--url is required (or use --edit)")
+    if not args.name:
+        parser.error("--name is required (or use --edit)")
+    if not args.labels:
+        parser.error("--labels is required (or use --edit)")
+    if not args.sample_columns:
+        parser.error("--sample-columns is required (or use --edit)")
+    if not args.users:
+        parser.error("at least one --user is required (or use --edit)")
+
+    validate_slug(args.url, "--url")
 
     sample_columns = [c.strip() for c in args.sample_columns.split(",") if c.strip()]
     display_columns = (

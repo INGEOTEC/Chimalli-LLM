@@ -172,7 +172,9 @@ def create_app(
     @app.get("/{slug}/api/admin/stats")
     def api_admin_stats(slug: str, identity: Identity = Depends(require_admin)):
         values_by_user = load_output_values_by_user(identity.project)
-        return compute_stats(identity.project, values_by_user)
+        stats = compute_stats(identity.project, values_by_user)
+        stats["output_columns"] = [c.client_json() for c in identity.project.output_columns]
+        return stats
 
     @app.get("/{slug}/api/admin/export.zip")
     def api_admin_export(slug: str, identity: Identity = Depends(require_admin)):

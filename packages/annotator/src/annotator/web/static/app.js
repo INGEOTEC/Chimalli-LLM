@@ -12,6 +12,10 @@ let touchedColumns = new Set();  // columns actually edited since the last load/
 let selectableColumns = [];      // outputColumns filtered to single_select | multi_select, for Tab cycling
 let activeSelectableIndex = 0;   // index into selectableColumns; the "active" one for 0-9
 let panelImageElements = {};     // {displayColumnName: <img>} populated by renderRow, reused by bbox overlays
+let bboxState = {};              // {outputColumnName: {canvas, ctx, wrap, col, shapes, selectedId, dragging, dragStart, dragCurrent, pickerEl}}
+
+const BBOX_DRAG_THRESHOLD = 0.01; // normalized (0..1) distance below which a drag counts as a point, not a box
+const _cssColorCache = {};
 
 function labelFor(col) {
   return columnLabels[col] || col;
@@ -264,6 +268,318 @@ function updateControlHighlight() {
   });
 }
 
+function resolveCssColor(varExpr) {
+  if (_cssColorCache[varExpr]) return _cssColorCache[varExpr];
+  const probe = document.createElement("span");
+  probe.style.color = varExpr;
+  probe.style.display = "none";
+  document.body.appendChild(probe);
+  const color = getComputedStyle(probe).color;
+  document.body.removeChild(probe);
+  _cssColorCache[varExpr] = color;
+  return color;
+}
+
+function bboxColor(col, label) {
+  if (label === null || label === undefined) return null; // unlabeled: drawn neutral/dashed instead of guessing
+  const idx = col.choices.indexOf(label);
+  if (idx < 0) return null;
+  return resolveCssColor(`var(--bbox-color-${idx % 8})`);
+}
+
+function nextShapeId(name) {
+  return `${name}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizedPoint(canvasEl, event) {
+  const rect = canvasEl.getBoundingClientRect();
+  const nx = rect.width ? (event.clientX - rect.left) / rect.width : 0;
+  const ny = rect.height ? (event.clientY - rect.top) / rect.height : 0;
+  return { x: Math.min(1, Math.max(0, nx)), y: Math.min(1, Math.max(0, ny)) };
+}
+
+function hitTestBbox(state, nx, ny) {
+  const canvas = state.canvas;
+  for (let i = state.shapes.length - 1; i >= 0; i--) {
+    const s = state.shapes[i];
+    if (s.type === "box") {
+      if (nx >= s.x && nx <= s.x + s.w && ny >= s.y && ny <= s.y + s.h) return s;
+    } else {
+      const dx = (nx - s.x) * canvas.width;
+      const dy = (ny - s.y) * canvas.height;
+      if (Math.sqrt(dx * dx + dy * dy) <= 10) return s;
+    }
+  }
+  return null;
+}
+
+function drawBboxShape(ctx, canvas, col, shape, selected) {
+  const color = bboxColor(col, shape.label);
+  ctx.save();
+  ctx.strokeStyle = color || resolveCssColor("var(--sidebar-muted)");
+  ctx.fillStyle = color || resolveCssColor("var(--sidebar-muted)");
+  ctx.lineWidth = selected ? 3 : 2;
+  ctx.setLineDash(color ? [] : [5, 4]);
+  if (shape.type === "box") {
+    ctx.strokeRect(shape.x * canvas.width, shape.y * canvas.height, shape.w * canvas.width, shape.h * canvas.height);
+  } else {
+    ctx.beginPath();
+    ctx.arc(shape.x * canvas.width, shape.y * canvas.height, selected ? 7 : 5, 0, Math.PI * 2);
+    ctx.globalAlpha = 0.85;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.stroke();
+  }
+  if (shape.label) {
+    ctx.setLineDash([]);
+    ctx.font = "12px system-ui, sans-serif";
+    const tx = shape.x * canvas.width;
+    const ty = shape.type === "box" ? shape.y * canvas.height - 4 : shape.y * canvas.height - 10;
+    ctx.fillText(shape.label, tx, Math.max(10, ty));
+  }
+  ctx.restore();
+}
+
+function redrawBbox(name) {
+  const state = bboxState[name];
+  if (!state) return;
+  const canvas = state.canvas;
+  canvas.width = canvas.clientWidth;
+  canvas.height = canvas.clientHeight;
+  const ctx = state.ctx;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const shape of state.shapes) {
+    drawBboxShape(ctx, canvas, state.col, shape, shape.id === state.selectedId);
+  }
+  if (state.dragging && state.dragStart && state.dragCurrent) {
+    const x = Math.min(state.dragStart.x, state.dragCurrent.x) * canvas.width;
+    const y = Math.min(state.dragStart.y, state.dragCurrent.y) * canvas.height;
+    const w = Math.abs(state.dragCurrent.x - state.dragStart.x) * canvas.width;
+    const h = Math.abs(state.dragCurrent.y - state.dragStart.y) * canvas.height;
+    ctx.save();
+    ctx.strokeStyle = resolveCssColor("var(--accent)");
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+}
+
+function commitBboxShapes(name) {
+  pendingValues[name] = bboxState[name].shapes.map((s) => ({ ...s }));
+  touchedColumns.add(name);
+  updateControlHighlight();
+}
+
+function closeBboxLabelPicker() {
+  for (const name of Object.keys(bboxState)) {
+    const state = bboxState[name];
+    if (state.pickerEl) {
+      state.pickerEl.remove();
+      state.pickerEl = null;
+    }
+  }
+}
+
+function setBboxShapeLabel(name, shapeId, label) {
+  const state = bboxState[name];
+  const shape = state.shapes.find((s) => s.id === shapeId);
+  if (!shape) return;
+  shape.label = label;
+  commitBboxShapes(name);
+  redrawBbox(name);
+  closeBboxLabelPicker();
+}
+
+function deleteBboxShape(name, shapeId) {
+  const state = bboxState[name];
+  state.shapes = state.shapes.filter((s) => s.id !== shapeId);
+  if (state.selectedId === shapeId) state.selectedId = null;
+  commitBboxShapes(name);
+  redrawBbox(name);
+  closeBboxLabelPicker();
+}
+
+function openBboxLabelPicker(name, shapeId) {
+  closeBboxLabelPicker();
+  const state = bboxState[name];
+  const shape = state.shapes.find((s) => s.id === shapeId);
+  if (!shape) return;
+
+  const picker = document.createElement("div");
+  picker.className = "bbox-label-picker";
+  picker.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  const chipsWrap = document.createElement("div");
+  chipsWrap.className = "output-options output-options--wrap";
+  state.col.choices.forEach((choice) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "output-chip";
+    if (shape.label === choice) chip.classList.add("saved");
+    chip.textContent = choice;
+    chip.addEventListener("click", () => setBboxShapeLabel(name, shapeId, choice));
+    chipsWrap.appendChild(chip);
+  });
+  picker.appendChild(chipsWrap);
+
+  const deleteBtn = document.createElement("button");
+  deleteBtn.type = "button";
+  deleteBtn.className = "bbox-delete-btn";
+  deleteBtn.textContent = "Borrar";
+  deleteBtn.addEventListener("click", () => deleteBboxShape(name, shapeId));
+  picker.appendChild(deleteBtn);
+
+  const rect = state.canvas.getBoundingClientRect();
+  const px = shape.x * rect.width;
+  const py = (shape.type === "box" ? shape.y + shape.h : shape.y) * rect.height;
+  picker.style.left = `${Math.max(0, Math.min(px, rect.width - 180))}px`;
+  picker.style.top = `${Math.max(0, Math.min(py + 6, rect.height - 80))}px`;
+
+  state.wrap.appendChild(picker);
+  state.pickerEl = picker;
+}
+
+function onBboxPointerDown(name, event) {
+  const state = bboxState[name];
+  if (!state) return;
+  event.preventDefault();
+  const { x, y } = normalizedPoint(state.canvas, event);
+  const hit = hitTestBbox(state, x, y);
+  if (hit) {
+    state.selectedId = hit.id;
+    state.dragging = false;
+    state.dragStart = null;
+    redrawBbox(name);
+    openBboxLabelPicker(name, hit.id);
+    return;
+  }
+  closeBboxLabelPicker();
+  state.selectedId = null;
+  state.dragging = true;
+  state.dragStart = { x, y };
+  state.dragCurrent = { x, y };
+  redrawBbox(name);
+  try {
+    state.canvas.setPointerCapture(event.pointerId);
+  } catch {
+    // ignore -- pointer capture is a nicety, not required for correctness
+  }
+}
+
+function onBboxPointerMove(name, event) {
+  const state = bboxState[name];
+  if (!state || !state.dragging) return;
+  state.dragCurrent = normalizedPoint(state.canvas, event);
+  redrawBbox(name);
+}
+
+function onBboxPointerUp(name, event) {
+  const state = bboxState[name];
+  if (!state || !state.dragging) return;
+  state.dragging = false;
+  const start = state.dragStart;
+  const end = state.dragCurrent;
+  state.dragStart = null;
+  state.dragCurrent = null;
+  if (!start || !end) {
+    redrawBbox(name);
+    return;
+  }
+  const allowedShapes = state.col.shapes && state.col.shapes.length ? state.col.shapes : ["box", "point"];
+  const dx = Math.abs(end.x - start.x);
+  const dy = Math.abs(end.y - start.y);
+  let shape = null;
+  if (dx < BBOX_DRAG_THRESHOLD && dy < BBOX_DRAG_THRESHOLD) {
+    if (allowedShapes.includes("point")) {
+      shape = { id: nextShapeId(name), type: "point", x: start.x, y: start.y, label: null };
+    }
+  } else if (allowedShapes.includes("box")) {
+    shape = {
+      id: nextShapeId(name),
+      type: "box",
+      x: Math.min(start.x, end.x),
+      y: Math.min(start.y, end.y),
+      w: dx,
+      h: dy,
+      label: null,
+    };
+  }
+  if (!shape) {
+    redrawBbox(name);
+    return;
+  }
+  state.shapes.push(shape);
+  state.selectedId = shape.id;
+  commitBboxShapes(name);
+  redrawBbox(name);
+  openBboxLabelPicker(name, shape.id);
+}
+
+function setupBboxOverlay(col, img) {
+  const wrap = document.createElement("div");
+  wrap.className = "bbox-overlay-wrap";
+  img.parentNode.insertBefore(wrap, img);
+  wrap.appendChild(img);
+
+  const canvas = document.createElement("canvas");
+  canvas.className = "bbox-canvas";
+  canvas.dataset.outputColumn = col.name;
+  wrap.appendChild(canvas);
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "bbox-toolbar";
+  const legend = document.createElement("div");
+  legend.className = "bbox-toolbar__legend";
+  col.choices.forEach((choice, i) => {
+    const item = document.createElement("span");
+    item.className = "bbox-swatch";
+    item.style.setProperty("--swatch-color", `var(--bbox-color-${i % 8})`);
+    item.textContent = choice;
+    legend.appendChild(item);
+  });
+  toolbar.appendChild(legend);
+  const hint = document.createElement("span");
+  hint.className = "bbox-toolbar__hint";
+  hint.textContent = "Arrastra para dibujar una caja, click para un punto. Click sobre una forma para reetiquetarla o borrarla.";
+  toolbar.appendChild(hint);
+  wrap.parentNode.insertBefore(toolbar, wrap.nextSibling);
+
+  const initialShapes = Array.isArray(pendingValues[col.name]) ? pendingValues[col.name].map((s) => ({ ...s })) : [];
+  const state = {
+    canvas,
+    ctx: canvas.getContext("2d"),
+    wrap,
+    col,
+    shapes: initialShapes,
+    selectedId: null,
+    dragging: false,
+    dragStart: null,
+    dragCurrent: null,
+    pickerEl: null,
+  };
+  bboxState[col.name] = state;
+
+  canvas.addEventListener("pointerdown", (e) => onBboxPointerDown(col.name, e));
+  canvas.addEventListener("pointermove", (e) => onBboxPointerMove(col.name, e));
+  canvas.addEventListener("pointerup", (e) => onBboxPointerUp(col.name, e));
+  canvas.addEventListener("pointercancel", (e) => onBboxPointerUp(col.name, e));
+
+  const draw = () => redrawBbox(col.name);
+  if (img.complete) draw();
+  else img.addEventListener("load", draw, { once: true });
+}
+
+function attachBboxOverlays() {
+  bboxState = {};
+  for (const col of outputColumns) {
+    if (col.kind !== "bbox") continue;
+    const img = panelImageElements[col.source_column];
+    if (!img) continue;
+    setupBboxOverlay(col, img);
+  }
+}
+
 function renderCell(el, cell) {
   if (cell.error) {
     el.textContent = cell.value ? `${cell.value} [${cell.error}]` : `[error: ${cell.error}]`;
@@ -327,6 +643,7 @@ function renderRow() {
   document.getElementById("saved-at").textContent = lastSaved ? `Guardado: ${lastSaved}` : "Sin etiquetar";
 
   renderOutputControls();
+  attachBboxOverlays();
 }
 
 async function loadRow(index) {
@@ -406,6 +723,23 @@ document.addEventListener("keydown", (event) => {
     confirmAndAdvance();
     return;
   }
+  if (event.key === "Escape") {
+    let handled = false;
+    for (const name of Object.keys(bboxState)) {
+      const state = bboxState[name];
+      if (state.dragging) {
+        state.dragging = false;
+        state.dragStart = null;
+        state.dragCurrent = null;
+        redrawBbox(name);
+        handled = true;
+      }
+      if (state.pickerEl) handled = true;
+    }
+    closeBboxLabelPicker();
+    if (handled) event.preventDefault();
+    return;
+  }
   if (event.key === "Tab") {
     if (selectableColumns.length === 0) return;
     event.preventDefault();
@@ -441,6 +775,12 @@ document.addEventListener("keyup", (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
   }
+});
+
+document.addEventListener("pointerdown", (event) => {
+  const insidePicker = event.target.closest && event.target.closest(".bbox-label-picker");
+  const onCanvas = event.target.classList && event.target.classList.contains("bbox-canvas");
+  if (!insidePicker && !onCanvas) closeBboxLabelPicker();
 });
 
 loadState();

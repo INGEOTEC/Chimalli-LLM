@@ -7,7 +7,7 @@ import pandas as pd
 
 from ..builtins import resolve_safe_path
 from ..registry import register
-from ..sanitize import TABLE_TAGS, sanitize_html
+from ..sanitize import sanitize_html
 from ..types import OutputMime, RenderContext, ResolvedContent
 
 
@@ -37,4 +37,4 @@ def csv_summary(ctx: RenderContext) -> ResolvedContent:
         f"<h4>Preview (first {preview_n})</h4>{preview_html}"
         "</div>"
     )
-    return ResolvedContent(mime=OutputMime.HTML, value=sanitize_html(html, extra_tags=TABLE_TAGS))
+    return ResolvedContent(mime=OutputMime.HTML, value=sanitize_html(html))

@@ -1,9 +1,9 @@
 # annotator
 
 A **multi-project, multi-user** human annotation webapp: a single instance
-serves several labeling projects at once, each with its own users, columns,
-rendering types, theme/layout, and a progress/agreement dashboard for
-administrators.
+serves several labeling projects at once, each with its own users, output
+columns, rendering types, theme/layout, and a progress/agreement dashboard
+for administrators.
 
 To convert raw JSONL data into the unified CSV format this tool expects,
 see the [`jsonl2csv`](../jsonl2csv/README.md) package.
@@ -26,7 +26,7 @@ fastapi/uvicorn/jinja2):
 
 | Dependency | What it's used for |
 | --- | --- |
-| `pyyaml` | Reading/writing `<slug>.config.yaml` / `<slug>.secrets.yaml` |
+| `tomlkit` | Reading/writing `<slug>.config.toml` / `<slug>.secrets.toml`, preserving comments on round-trip |
 | `itsdangerous` | Signing the magic-link login's session cookie |
 | `bleach` | Sanitizing HTML before rendering it (`html`/`markdown` columns) |
 | `markdown` | Converting Markdown to HTML (`kind: markdown` column) |
@@ -36,23 +36,42 @@ fastapi/uvicorn/jinja2):
 ## Concepts
 
 - **Project**: a labeling task over a CSV, defined by a
-  `<url>.config.yaml` + `<url>.secrets.yaml` pair.
+  `<url>.config.toml` + `<url>.secrets.toml` pair.
 - **`url`**: the project's slug (e.g. `PROJECT_SLUG`). It's **immutable**:
   the project's `uuid` is derived from it, so "renaming" a project (changing
   its `url`) requires creating it again with `annotator-init`. The visible
   title (`name`) can be changed freely.
 - **User**: an annotator, identified within a project by a `user` (string
   used as a directory name) and a `name` (display name).
+- **Output column**: one thing annotators fill in per row (see
+  [Output columns](#output-columns-the-5-kinds)). A project can have several,
+  each independently typed and saved.
 - **`--projects-dir`**: a directory holding every
-  `<url>.config.yaml`/`<url>.secrets.yaml` pair. A single `annotator-serve`
+  `<url>.config.toml`/`<url>.secrets.toml` pair. A single `annotator-serve`
   instance serves **every** project it finds there, and picks up changes
   (editing a config, adding/removing a project, rotating a secret) without
   restarting the server.
 - **`--workdir-root`**: the root directory where each user's private CSV
   lives, per project (`<workdir-root>/<url>/users/<user>/data.csv`) -- the
-  **full** CSV, with its label column, not just the labels.
+  **full** CSV, with all its output columns, not just the values.
+
+> **Breaking change note**: this version replaced the old single
+> `dataset.label_column`/`dataset.labels` YAML config with a TOML config and
+> a list of typed `dataset.output_columns`. There is no automatic migration:
+> a project created with an older version (`.config.yaml`/`.secrets.yaml`)
+> is invisible to `ProjectRegistry` (a warning is logged if such files are
+> found) and must be recreated with `annotator-init`.
 
 ## 1. Create a project
+
+Two ways to do it: pass every flag, or let `annotator-init` open a text
+editor on a filled-in template. The flag-based path only creates a single
+`single_select` output column -- for multiple output columns, other kinds
+(`multi_select`, ranges, `bbox`), reach for `--edit` or hand-edit the
+resulting `config.toml` afterwards (see
+[Output columns](#output-columns-the-5-kinds)).
+
+### By flags
 
 ```bash
 uv run annotator-init \
@@ -72,7 +91,7 @@ Flags:
   its `uuid`.
 - `--input-csv`: the CSV to label (it's copied, not edited in place).
 - `--labels`: comma-separated list, in the order they map to keys `0`-`9`
-  (max. 10).
+  (max. 10). Creates a single `single_select` output column.
 - `--sample-columns`: columns the input CSV must have.
 - `--display-columns` (optional, default = `--sample-columns`): columns
   rendered as panels in the webapp, in the order they're shown.
@@ -89,9 +108,46 @@ Flags:
 - `--force`: overwrites an existing project, **regenerating every secret**
   (invalidates every user's existing links).
 
-`annotator-init` generates `<url>.config.yaml` + `<url>.secrets.yaml` in
+`annotator-init` generates `<url>.config.toml` + `<url>.secrets.toml` in
 `--projects-dir`, sets up every user's workspace in `--workdir-root`, and
 prints each user's magic link.
+
+### By editor (`--edit`)
+
+```bash
+uv run annotator-init \
+  --projects-dir ./projects --workdir-root ./workdirs \
+  --input-csv DATASET.csv --edit
+```
+
+Only `--projects-dir`, `--workdir-root`, `--input-csv` are needed (plus
+optionally `--base-url`/`--force`); the content flags (`--name`, `--labels`,
+`--user`, ...) are unused and mutually exclusive with `--edit`.
+
+This opens `$VISUAL`, then `$EDITOR`, then the first of `nvim`/`vim`/`vi`/
+`nano`/`pico` found on `PATH`, on a generated TOML template that:
+
+- Is pre-filled with the real path of `--input-csv` and every column found
+  in its header (as both `sample_columns` and `display_columns` -- trim to
+  what the task actually needs).
+- Has one active `[[dataset.output_columns]]` block (`single_select`) plus a
+  commented-out example of each of the other 4 kinds, so every shape is
+  visible without leaving the file.
+- Marks every value that must be replaced with an uppercase
+  `CHANGE_ME_<THING>` placeholder (e.g. `CHANGE_ME_PROJECT_NAME`).
+- Documents `ui.theme`/`ui.layout`'s valid values inline.
+- Never contains `uuid` fields -- those are computed and injected after you
+  save and exit, never by hand.
+
+On save+exit, the file is re-parsed and validated (valid TOML, no leftover
+`CHANGE_ME_*`, and the same rules `annotator-serve` itself enforces). If
+something's wrong, your editor reopens on the **same file**, with an error
+banner prepended (auto-removed on the next successful save) explaining
+what to fix -- nothing you wrote is lost. This loops until the file
+validates or you abort. Once valid: `uuid`s are injected (into the same
+document, so your comments survive), secrets are generated, the project is
+written, workspaces are provisioned, and the links are printed -- exactly
+the same finalization step the flag-based path uses.
 
 ## 2. Start the server
 
@@ -108,8 +164,9 @@ uv run annotator-serve --projects-dir ./projects --workdir-root ./workdirs
   `127.0.0.1`, the typical use case.
 
 A single instance serves every project under `--projects-dir` under
-`/{url}/...`, and picks up any change to the YAML files (adding a user,
-rotating a secret, adding a new project) on the fly, with no restart.
+`/{url}/...`, and picks up any change to the TOML files (adding a user,
+rotating a secret, adding a new project, adding/changing output columns) on
+the fly, with no restart.
 
 ## Sharing access
 
@@ -135,59 +192,152 @@ uv run annotator-links ... --url PROJECT_SLUG --user USER_ID_1 --rotate
 
 The same can be done without a terminal from `/{slug}/admin`, in the "Users
 and links" section ("Show link" / "Rotate secret") -- both paths leave
-`secrets.yaml` in the same state.
+`secrets.toml` in the same state.
 
 ## Editing a project on the fly
 
-Adding/removing users, changing `theme`/`layout`/`admins`/columns: edit
-`config.yaml` directly, no server restart needed. The next request picks up
-the change (mtime check). An added user is auto-provisioned (their private
-CSV is created) the first time their link is validated.
+Adding/removing users, changing `theme`/`layout`/`admins`/output columns:
+edit `config.toml` directly, no server restart needed. The next request
+picks up the change (mtime check). An added user is auto-provisioned (their
+private CSV is created) the first time their link is validated; a newly
+added output column is added to every existing user's CSV the same way, the
+first time they make a request after the change.
 
 Limitation: changing `url` is **not** supported (the project's `uuid` is
 derived from it) -- for that, create the project again with
 `annotator-init`.
 
-## `config.yaml` reference
+## Output columns: the 5 kinds
 
-```yaml
-schema_version: 1
-name: "PROJECT_NAME"                  # display title, editable
-uuid: "b6f1e6d1-...-uuid5"            # derived from `url`, don't edit by hand
-url: "PROJECT_SLUG"                   # immutable slug
+Each project has one or more `[[dataset.output_columns]]` blocks -- what
+annotators actually fill in per row. Every output column generates two real
+CSV columns: `name` (the value) and `datetime_column` (default
+`f"{name}_datetime"`, override optional).
 
-dataset:
-  input_csv: "/path/to/DATASET.csv"
-  sample_columns: [question, response]         # columns required in the CSV
-  display_columns: [question, response]         # columns shown, in order
-  column_labels: {question: "Question", response: "Response"}  # optional
-  label_column: label
-  label_datetime_column: label_datetime
-  labels: [LABEL_A, LABEL_B]
+```toml
+[[dataset.output_columns]]
+name = "safety"
+label = "Safety"                         # optional, default = name
+kind = "single_select"
+choices = ["SAFE", "UNSAFE", "UNSURE"]   # 1-10 items, mapped to keys 0-9 when active
 
-  column_types:                        # kind per column (see Plugins section)
-    question: {kind: text}                              # default if omitted
-    response: {kind: markdown}
-    html_evidence: {kind: html}
-    screenshot: {kind: image}
-    metadata: {kind: json_pretty}
-    source_url: {kind: link}
-    other_csv: {kind: plugin, plugin: csv_summary, options: {preview_rows: 10}}
-    chart: {kind: plugin, plugin: matplotlib_plot, options: {chart: bar}}
+[[dataset.output_columns]]
+name = "topics"
+kind = "multi_select"                    # toggle any number of choices, not just one
+choices = ["VIOLENCE", "HATE", "SEXUAL", "SELF_HARM", "OTHER"]   # 1-20 items
 
-ui:
-  theme: dark-sidebar     # dark-sidebar | light | high-contrast | solarized
-  layout: stacked         # stacked | side-by-side | sidebar-right
+[[dataset.output_columns]]
+name = "severity"
+kind = "int_range"
+min = 1
+max = 5
+step = 1                                  # optional, default 1
 
-admins: [USER_ID_1]       # subset of users[].user
+[[dataset.output_columns]]
+name = "confidence"
+kind = "float_range"
+min = 0.0
+max = 1.0
+step = 0.05                               # optional; omit for a free-typed continuous value (no slider)
 
-users:
-  - name: "USER_DISPLAY_NAME_1"
-    user: USER_ID_1
-    uuid: "...-uuid5"     # derived from (project.uuid, user), don't edit by hand
-  - name: "USER_DISPLAY_NAME_2"
-    user: USER_ID_2
-    uuid: "...-uuid5"
+[[dataset.output_columns]]
+name = "region"
+label = "Region of interest"
+kind = "bbox"                             # bounding boxes / points drawn over an image
+source_column = "screenshot"              # must be a display_column with column_types.<col>.kind = "image"
+choices = ["PERSON", "DEFECT"]            # 1-20; attached to each drawn shape
+shapes = ["box", "point"]                 # optional, default both; restricts what can be drawn
+```
+
+A row counts as fully labeled only once **every** configured output column
+has a value -- that's what "labeled" means throughout the dashboard and the
+keyboard navigation.
+
+### Keyboard control with multiple categorical columns: the "active" column
+
+When a project has more than one `single_select`/`multi_select` output
+column, only one of them is "active" at a time -- that's the one `0`-`9`
+applies to. `Tab` (`Shift+Tab` to go back) cycles which one is active; the
+sidebar always shows a visible **"Active: ..."** indicator above the
+controls, and the active column's block is highlighted, with its options
+showing numbered badges (the other selectable columns show the same options
+without badges, signaling they don't respond to digits right now). Ranges
+and `bbox` sit outside this cycle -- they don't have a natural
+"numbered option" interaction.
+
+### `bbox`: regions and points over an image
+
+`kind = "bbox"` overlays a drawable canvas on top of the image panel of its
+`source_column` (which must be a `display_column` with
+`column_types.<col>.kind = "image"`):
+
+- **Drag** on empty space to draw a box; a plain **click** (no drag) drops a
+  point instead. Whichever isn't allowed by `shapes` is silently ignored.
+- **Click an existing shape** to select it and open a small popup to
+  reassign its label (from `choices`) or delete it. Moving/resizing an
+  existing shape isn't supported in this version -- draw a new one instead.
+- Every new shape starts unlabeled (drawn with a neutral dashed outline) and
+  immediately opens the label popup.
+- `Escape` cancels an in-progress drag or closes an open label popup.
+- Each `choices[i]` gets a fixed color from an 8-color palette
+  (`--bbox-color-0..7`, redefinable per theme).
+- Coordinates are stored **normalized to `[0, 1]`** relative to the image's
+  natural size (not screen pixels), so annotations stay valid regardless of
+  viewport size/zoom. `box` shapes store `x, y` (top-left corner) and `w, h`
+  (extent); `point` shapes store only `x, y`.
+- The whole shape list for that row is saved as one CSV cell, JSON-encoded
+  (`""` when there are no shapes, to match every other kind's "empty"
+  convention); each save replaces the full array, not a partial patch.
+- No automated inter-annotator agreement metric for `bbox` yet (an
+  IoU-based one is a materially bigger, separate problem) -- the dashboard
+  shows a "not computed" note for it instead of a table.
+
+## `config.toml` reference
+
+```toml
+schema_version = 1
+name = "PROJECT_NAME"                  # display title, editable
+uuid = "b6f1e6d1-...-uuid5"            # derived from `url`, don't edit by hand
+url = "PROJECT_SLUG"                   # immutable slug
+admins = ["USER_ID_1"]                 # subset of users[].user
+
+[dataset]
+input_csv = "/path/to/DATASET.csv"
+sample_columns = ["question", "response"]        # columns required in the CSV
+display_columns = ["question", "response"]       # columns shown, in order
+
+[dataset.column_labels]                # optional
+question = "Question"
+response = "Response"
+
+[dataset.column_types]                 # kind per display column (see Plugins section)
+question = { kind = "text" }                                      # default if omitted
+response = { kind = "markdown" }
+html_evidence = { kind = "html" }
+screenshot = { kind = "image" }
+metadata = { kind = "json_pretty" }
+source_url = { kind = "link" }
+other_csv = { kind = "plugin", plugin = "csv_summary", options = { preview_rows = 10 } }
+chart = { kind = "plugin", plugin = "matplotlib_plot", options = { chart = "bar" } }
+
+[[dataset.output_columns]]             # see "Output columns: the 5 kinds" above
+name = "label"
+kind = "single_select"
+choices = ["LABEL_A", "LABEL_B"]
+
+[ui]
+theme = "dark-sidebar"     # dark-sidebar | light | high-contrast | solarized
+layout = "stacked"         # stacked | side-by-side | sidebar-right
+
+[[users]]
+name = "USER_DISPLAY_NAME_1"
+user = "USER_ID_1"
+uuid = "...-uuid5"          # derived from (project.uuid, user), don't edit by hand
+
+[[users]]
+name = "USER_DISPLAY_NAME_2"
+user = "USER_ID_2"
+uuid = "...-uuid5"
 ```
 
 The `uuid`s (project and each user's) are deterministic (`uuid5`), not
@@ -226,6 +376,7 @@ Each column in `display_columns` declares a `kind` in
   rendered as-is.
 - `image`: the cell is an `http(s)://` URL (referenced directly) or a path
   relative to the project's workspace (served through a dedicated endpoint).
+  Also required by any `bbox` output column's `source_column`.
 - `json_pretty`: the cell is JSON, shown pretty-printed.
 - `link`: the cell is an `http(s)://` URL, shown as a clickable link.
 
@@ -237,19 +388,25 @@ A `kind: plugin` delegates to a registered `plugin:`. Included:
 - `matplotlib_plot`: the cell holds a JSON `{"labels": [...], "values": [...]}`;
   plotted with matplotlib (headless backend) and served as a PNG. Options:
   `chart` (`bar`/`line`), `title`.
+- `audio_player`: the cell is a path relative to the project (served through
+  a dedicated endpoint) or an `http(s)://` URL; rendered as an HTML5
+  `<audio controls>` player.
+- `diff_view`: compares two texts and renders a side-by-side HTML diff
+  (`difflib.HtmlDiff`). Either set `options.other_column` to diff the cell
+  against another column of the same row, or have the cell itself hold a
+  JSON object with two of `a`/`left`/`old` and `b`/`right`/`new`. Optional
+  `options.label_a`/`options.label_b` to caption the two sides.
+- `token_highlight`: the cell holds a JSON object
+  `{"text": "...", "spans": [{"start": 0, "end": 5, "score": 0.8, "label": "unsafe"}]}`
+  (`spans`/`highlights` both accepted); each span is wrapped in a `<mark>`
+  whose highlight opacity scales with `score` and whose tooltip shows
+  `label`/`score` -- useful for red-teaming/safety-style annotation tasks.
 - `llm_summary`: a **stub**, it doesn't call any real backend yet -- it
   returns `"[llm_summary: no backend configured]"`. To wire up a real one, a
   developer only needs to call
   `annotator.web.rendering.plugins.llm_summary.set_llm_backend(my_backend)`
   (an object with a `complete(prompt, text) -> str` method) before the first
   cell is resolved; nothing else in the pipeline changes.
-
-Ideas for future plugins (not implemented, just the idea): `diff_view`
-(compare two text/JSON columns with `difflib.HtmlDiff`), `audio_player`
-(serve a `.wav`/`.mp3` with `<audio controls>`), `json_schema_table`
-(flatten a JSON object into a key/value table), `token_highlight` (highlight
-text by a per-token score -- useful for red-teaming/safety-style annotation
-tasks), `external_link_preview` (a URL preview card).
 
 ### Writing a new plugin
 
@@ -270,10 +427,10 @@ def my_plugin(ctx: RenderContext) -> ResolvedContent:
     return ResolvedContent(mime=OutputMime.TEXT, value="...")
 ```
 
-Then, in the config: `column_types: {my_column: {kind: plugin, plugin: my_plugin}}`.
-A `plugin:` that isn't in the registry keeps the whole project from
-mounting (fails fast, with a clear message, instead of failing on every
-request).
+Then, in the config: `[dataset.column_types.my_column]` `kind = "plugin"`
+`plugin = "my_plugin"`. A `plugin:` that isn't in the registry keeps the
+whole project from mounting (fails fast, with a clear message, instead of
+failing on every request).
 
 Security surface to keep in mind if a plugin reads files based on a cell's
 value: use
@@ -286,18 +443,32 @@ the server read an arbitrary file.
 
 `/{slug}/admin` (only for users in `admins`) shows:
 
-- **Progress**: rows labeled / total / % / remaining, per user.
-- **Inter-annotator agreement**: for each pair, exact-match % and Cohen's
-  kappa over the rows both have already labeled; with 3+ annotators, also
-  Fleiss' kappa over the rows **everyone** has already labeled. The numbers
-  are "partial" while rows are still unlabeled, and become "final" once
-  everyone finishes -- it's the same calculation in both cases, not two
-  separate code paths.
+- **Progress**: rows labeled / total / % / remaining, per user, plus a
+  per-output-column breakdown when a project has more than one.
+- **Inter-annotator agreement**: one section per output column, rendered
+  differently depending on its `kind`:
+  - `single_select`: for each pair, exact-match % and Cohen's kappa over the
+    rows both have already filled; with 3+ annotators, also Fleiss' kappa
+    over the rows **everyone** has filled.
+  - `multi_select`: for each pair, mean Jaccard index over the rows both
+    filled, plus a per-choice breakdown (treating each choice as an
+    independent yes/no label) with its own % agreement and Cohen's kappa --
+    useful to see which specific tag drives disagreement, not just a blind
+    average.
+  - `int_range`/`float_range`: for each pair, mean absolute difference and
+    Pearson correlation.
+  - `bbox`: a note that region/point agreement isn't computed yet (see
+    [`bbox`](#bbox-regions-and-points-over-an-image)).
+  The numbers are "partial" while rows are still unlabeled, and become
+  "final" once everyone finishes -- it's the same calculation in both cases,
+  not two separate code paths.
 - **Users and links**: show or rotate any user's magic link (see
   [Sharing access](#sharing-access)).
 - **Export**: a button to download `api/admin/export.zip`, which contains:
   - `consolidated_labels.csv`: a wide CSV with the base columns + a
-    `label_<user>` / `label_<user>_datetime` column per annotator.
+    `<output_column>_<user>` / `<output_column>_<user>_datetime` pair per
+    annotator per output column, values as stored on disk (e.g.
+    `multi_select`/`bbox` stay a raw JSON string).
   - `stats/progress.json`, `stats/agreement.json`: the same numbers shown
     on the dashboard, as JSON.
   - `users/<user>/data.csv`: a raw copy of each annotator's private CSV,
@@ -323,23 +494,33 @@ not per-project or per-user).
 - **Effect**: every session cookie for every project is invalidated
   immediately; each annotator will need to open their magic link
   `?token=...` again, which is still valid unchanged (this does NOT rotate
-  the individual secrets in `secrets.yaml` -- that's separate, per user,
+  the individual secrets in `secrets.toml` -- that's separate, per user,
   via `annotator-links --rotate` or the "Rotate secret" button on the
   dashboard).
 - **Permissions**: the file is left `chmod 600`. If `--projects-dir` gets
   backed up, this file counts as a secret and should be handled with the
-  same care as any `secrets.yaml`.
+  same care as any `secrets.toml`.
 
 ## Webapp controls
 
-- The label panel is always visible on the left, with the project name and
-  the annotator's name at the top.
-- `0`-`9`: pick a label (highlighted, **not** saved yet).
-- `Enter` or the "Confirm and next" button: confirms the chosen label,
-  saves it with a timestamp, and jumps to the next unlabeled row.
-- `←` / `→`: navigate freely (to review already-labeled rows) without
-  changing anything.
-- The user's private CSV is rewritten to disk on every saved label (atomic
-  write: temp file + replace), so closing the tab never loses anything.
-- Reopening the link, the webapp automatically jumps to the first unlabeled
-  row.
+- The output-column controls are always visible on the left, with the
+  project name and the annotator's name at the top -- one block per
+  configured output column (except `bbox`, which is drawn over its image
+  panel instead, see [`bbox`](#bbox-regions-and-points-over-an-image)).
+- `0`-`9`: pick/toggle an option in the **active** `single_select`/
+  `multi_select` column (highlighted, **not** saved yet) -- see
+  ["active" column](#keyboard-control-with-multiple-categorical-columns-the-active-column)
+  when a project has more than one.
+- `Tab` / `Shift+Tab`: cycle which categorical column is active.
+- Range columns (`int_range`/`float_range`): drag the slider or type an
+  exact value in the number input next to it.
+- `Enter` or the "Confirm and next" button: saves every touched output
+  column (whichever they are, regardless of which one is "active") with a
+  timestamp, and jumps to the next incompletely-labeled row.
+- `←` / `→`: navigate freely (to review already-labeled rows). If there are
+  unsaved changes, asks for confirmation before discarding them.
+- The user's private CSV is rewritten to disk on every save (atomic write:
+  temp file + replace), so closing the tab never loses anything already
+  confirmed.
+- Reopening the link, the webapp automatically jumps to the first row that
+  isn't fully labeled yet (i.e. has at least one empty output column).
