@@ -29,6 +29,7 @@ fastapi/uvicorn/jinja2):
 | `tomlkit` | Reading/writing `<slug>.config.toml` / `<slug>.secrets.toml`, preserving comments on round-trip |
 | `itsdangerous` | Signing the magic-link login's session cookie |
 | `bleach` | Sanitizing HTML before rendering it (`html`/`markdown` columns) |
+| `tinycss2` | Sanitizing the inline `style` bleach lets through (colors used by `token_highlight`/`context_highlight`) |
 | `markdown` | Converting Markdown to HTML (`kind: markdown` column) |
 | `pandas` | The `csv_summary` plugin (stats + preview of a CSV) |
 | `matplotlib` | The `matplotlib_plot` plugin (plotting a cell's data) |
@@ -401,6 +402,28 @@ A `kind: plugin` delegates to a registered `plugin:`. Included:
   (`spans`/`highlights` both accepted); each span is wrapped in a `<mark>`
   whose highlight opacity scales with `score` and whose tooltip shows
   `label`/`score` -- useful for red-teaming/safety-style annotation tasks.
+- `context_highlight`: marks one or more **groups of words/patterns** in a
+  text, fading the highlight color into the neighboring words on each side
+  instead of only the exact match. The cell holds a JSON object
+  `{"text": "...", "groups": [...]}` (`groups`/`target_groups` both
+  accepted); each group is either a plain list of words, or an object
+  `{"tokens": [...], "color": "#rrggbb", "label": "..."}` (`tokens`/
+  `keywords`/`patterns` all accepted for the word list; `color` defaults to
+  a 6-color palette by group order; set `"regex": true` to treat entries as
+  regex patterns instead of literal words). Word matches are whole-word
+  only (`"mal"` doesn't light up inside `"animal"`), case-insensitive.
+  Options: `window_size` (words of fade on each side, default 3, `0` to
+  disable fading entirely), `min_opacity` (fade floor, default 0.15).
+  If two groups' highlights overlap on the same word, their colors are
+  alpha-composited into a **single** blended mark (never duplicated
+  markup) so the collision is visually distinct from either group alone; a
+  color-coded legend is rendered below the text listing only the groups
+  that actually matched something in this cell (a group with zero matches
+  is silently omitted, not shown as an empty/confusing entry). This plugin
+  only changes how a display column is rendered -- a group's `label`
+  happening to match a categorical output column's choice (for consistent
+  naming in the annotator's eyes) is a convention, not a logical link;
+  there's no code path connecting the two.
 - `llm_summary`: a **stub**, it doesn't call any real backend yet -- it
   returns `"[llm_summary: no backend configured]"`. To wire up a real one, a
   developer only needs to call

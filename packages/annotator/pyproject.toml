@@ -13,6 +13,7 @@ dependencies = [
     "markdown>=3.6",
     "pandas>=2.0",
     "matplotlib>=3.8",
+    "tinycss2>=1.5.1",
 ]
 
 [project.scripts]
