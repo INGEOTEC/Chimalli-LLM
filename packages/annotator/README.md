@@ -65,14 +65,72 @@ fastapi/uvicorn/jinja2):
 
 ## 1. Create a project
 
-Two ways to do it: pass every flag, or let `annotator-init` open a text
-editor on a filled-in template. The flag-based path only creates a single
-`single_select` output column -- for multiple output columns, other kinds
-(`multi_select`, ranges, `bbox`), reach for `--edit` or hand-edit the
-resulting `config.toml` afterwards (see
-[Output columns](#output-columns-the-5-kinds)).
+Two ways to do it: let `annotator-init` open a text editor on a filled-in
+template (the **default**, and the recommended one), or pass every flag on
+the command line. Either way, `annotator-init` generates
+`<url>.config.toml` + `<url>.secrets.toml` in `--projects-dir`, sets up
+every user's workspace in `--workdir-root`, and prints each user's magic
+link.
 
-### By flags
+### By editor (the default)
+
+```bash
+uv run annotator-init \
+  --projects-dir ./projects --workdir-root ./workdirs \
+  --input-csv DATASET.csv
+```
+
+Only `--projects-dir`, `--workdir-root`, `--input-csv` are needed (plus
+optionally `--base-url`/`--force`). Whenever none of the content flags
+(`--name`, `--url`, `--labels`, `--user`, ...) are given, this editor flow
+happens automatically -- no need to remember a `--edit` flag, though passing
+one explicitly does the same thing and silences the one-line notice about
+why the editor just opened.
+
+This is preferred over the flag-based path below for anything beyond the
+simplest single-category project: one file that shows **every** available
+option in place, with the uncommon ones commented out, beats memorizing and
+correctly quoting a long list of CLI flags. It opens `$VISUAL`, then
+`$EDITOR` (both may include arguments, e.g. `"code --wait"`), then the first
+of `nvim`/`vim`/`vi`/`nano`/`pico` found on `PATH`, on a generated TOML
+template that:
+
+- Is pre-filled with the real path of `--input-csv` and every column found
+  in its header (as both `sample_columns` and `display_columns` -- trim to
+  what the task actually needs).
+- Lists **every** built-in display `kind`/plugin (`markdown`, `html`,
+  `image`, `json_pretty`, `link`, and each bundled plugin with its options
+  -- see [Plugins and column types](#plugins-and-column-types)) as a
+  commented-out `[dataset.column_types.<name>]` example -- uncomment and
+  rename only the ones a given column actually needs; most projects need
+  zero or one of these, so nothing beyond `text` (the default) is active
+  out of the box.
+- Has one active `[[dataset.output_columns]]` block (`single_select`) plus a
+  commented-out example of each of the other 4 kinds, so every shape is
+  visible without leaving the file.
+- Marks every value that must be replaced with an uppercase
+  `CHANGE_ME_<THING>` placeholder (e.g. `CHANGE_ME_PROJECT_NAME`).
+- Documents `ui.theme`/`ui.layout`'s valid values inline.
+- Never contains `uuid` fields -- those are computed and injected after you
+  save and exit, never by hand.
+
+On save+exit, the file is re-parsed and validated (valid TOML, no leftover
+`CHANGE_ME_*`, and the same rules `annotator-serve` itself enforces). If
+something's wrong, your editor reopens on the **same file**, with an error
+banner prepended (auto-removed on the next successful save) explaining
+what to fix -- nothing you wrote is lost. This loops until the file
+validates or you abort. Once valid: `uuid`s are injected (into the same
+document, so your comments survive), secrets are generated, the project is
+written, workspaces are provisioned, and the links are printed -- exactly
+the same finalization step the flag-based path uses.
+
+### By flags (scripted/non-interactive creation)
+
+For CI or bulk project setup, where no one is at an editor: pass every
+flag, which creates a single `single_select` output column (for anything
+richer -- multiple output columns, `multi_select`, ranges, `bbox` -- use the
+editor flow above, or hand-edit the resulting `config.toml` afterwards, see
+[Output columns](#output-columns-the-5-kinds)).
 
 ```bash
 uv run annotator-init \
@@ -108,47 +166,8 @@ Flags:
   is only used to print the links, it isn't stored anywhere).
 - `--force`: overwrites an existing project, **regenerating every secret**
   (invalidates every user's existing links).
-
-`annotator-init` generates `<url>.config.toml` + `<url>.secrets.toml` in
-`--projects-dir`, sets up every user's workspace in `--workdir-root`, and
-prints each user's magic link.
-
-### By editor (`--edit`)
-
-```bash
-uv run annotator-init \
-  --projects-dir ./projects --workdir-root ./workdirs \
-  --input-csv DATASET.csv --edit
-```
-
-Only `--projects-dir`, `--workdir-root`, `--input-csv` are needed (plus
-optionally `--base-url`/`--force`); the content flags (`--name`, `--labels`,
-`--user`, ...) are unused and mutually exclusive with `--edit`.
-
-This opens `$VISUAL`, then `$EDITOR`, then the first of `nvim`/`vim`/`vi`/
-`nano`/`pico` found on `PATH`, on a generated TOML template that:
-
-- Is pre-filled with the real path of `--input-csv` and every column found
-  in its header (as both `sample_columns` and `display_columns` -- trim to
-  what the task actually needs).
-- Has one active `[[dataset.output_columns]]` block (`single_select`) plus a
-  commented-out example of each of the other 4 kinds, so every shape is
-  visible without leaving the file.
-- Marks every value that must be replaced with an uppercase
-  `CHANGE_ME_<THING>` placeholder (e.g. `CHANGE_ME_PROJECT_NAME`).
-- Documents `ui.theme`/`ui.layout`'s valid values inline.
-- Never contains `uuid` fields -- those are computed and injected after you
-  save and exit, never by hand.
-
-On save+exit, the file is re-parsed and validated (valid TOML, no leftover
-`CHANGE_ME_*`, and the same rules `annotator-serve` itself enforces). If
-something's wrong, your editor reopens on the **same file**, with an error
-banner prepended (auto-removed on the next successful save) explaining
-what to fix -- nothing you wrote is lost. This loops until the file
-validates or you abort. Once valid: `uuid`s are injected (into the same
-document, so your comments survive), secrets are generated, the project is
-written, workspaces are provisioned, and the links are printed -- exactly
-the same finalization step the flag-based path uses.
+- `--edit`: forces the editor flow explicitly; mutually exclusive with the
+  content flags above. Implied whenever none of them are given.
 
 ## 2. Start the server
 

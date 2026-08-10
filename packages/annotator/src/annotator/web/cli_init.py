@@ -2,10 +2,20 @@
 <url>.secrets.toml in --projects-dir, provisions each initial user's
 workspace, and prints each one's magic link.
 
-The flag-based mode below only creates a single `single_select` output
-column (named "label"), covering the common single-category case. Projects
-needing multiple output columns, multi-select, numeric ranges, or bbox
-should use `--edit` (opens a commented TOML template in your editor) or
+Recommended default: run with just --projects-dir/--workdir-root/--input-csv
+(no --name/--labels/--user/...). That opens a commented TOML template, in
+your editor, showing every available option (all 5 output-column kinds, all
+display column types/plugins, theme/layout choices) -- most commented out,
+ready to uncomment and adapt -- instead of requiring a long list of CLI
+flags to be memorized and typed correctly on one line. `--edit` forces this
+mode explicitly; it's implied whenever no content flag is given.
+
+The flag-based mode (passing --name/--url/--labels/--sample-columns/--user
+explicitly) only creates a single `single_select` output column (named
+"label"), covering the common single-category case -- kept for
+scripted/non-interactive project creation (CI, bulk setup), where no one is
+around to sit at an editor. Projects needing multiple output columns,
+multi-select, numeric ranges, or bbox should use the editor flow, or
 hand-edit the generated config.toml afterwards.
 """
 
@@ -98,7 +108,10 @@ def main() -> None:
     parser.add_argument("--workdir-root", required=True, help="Root directory of the per-project/user workspaces")
     parser.add_argument(
         "--edit", action="store_true",
-        help="Open a commented TOML template in your editor instead of specifying every flag below",
+        help=(
+            "Open a commented TOML template in your editor instead of specifying every flag "
+            "below (default behavior already, when no content flag is given)"
+        ),
     )
     parser.add_argument("--name", help="Display name of the project")
     parser.add_argument("--url", help="Immutable slug of the project (used in the URL and to derive the uuid)")
@@ -127,12 +140,25 @@ def main() -> None:
     if not input_csv.is_file():
         parser.error(f"--input-csv doesn't exist: {input_csv}")
 
-    if args.edit:
-        content_flags = (args.name, args.url, args.labels, args.sample_columns, args.display_columns, args.users, args.admins)
-        if any(content_flags):
-            parser.error(
-                "--edit is mutually exclusive with --name/--url/--labels/--sample-columns/"
-                "--display-columns/--user/--admin"
+    content_flags = (args.name, args.url, args.labels, args.sample_columns, args.display_columns, args.users, args.admins)
+    any_content_flag = any(content_flags)
+
+    if args.edit and any_content_flag:
+        parser.error(
+            "--edit is mutually exclusive with --name/--url/--labels/--sample-columns/"
+            "--display-columns/--user/--admin"
+        )
+
+    # No content flags at all -> open the editor by default, without requiring
+    # an explicit --edit: this is the recommended way to create a project
+    # (one file showing every option, vs. a long list of CLI flags to
+    # memorize). The full flag set below still works for scripted/CI use.
+    if args.edit or not any_content_flag:
+        if not args.edit:
+            print(
+                "No --name/--url/--labels/... flags given: opening the commented TOML "
+                "template in your editor (the recommended way to create a project). "
+                "Pass the full flag set instead for scripted/non-interactive creation."
             )
         with open(input_csv, "rt", newline="", encoding="utf-8") as fh:
             header = list(csv.DictReader(fh).fieldnames or [])
