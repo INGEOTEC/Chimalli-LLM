@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .registry import CONFIG_SUFFIX, SECRETS_SUFFIX, load_project
+from .registry import CONFIG_FILENAME, SECRETS_FILENAME, load_project
 from .secrets_mgmt import build_magic_link, get_user_secret, rotate_user_secret
 
 
@@ -31,12 +31,11 @@ def main() -> None:
 
     projects_dir = Path(args.projects_dir)
     workdir_root = Path(args.workdir_root)
-    config_path = projects_dir / f"{args.url}{CONFIG_SUFFIX}"
-    secrets_path = projects_dir / f"{args.url}{SECRETS_SUFFIX}"
-    if not config_path.exists() or not secrets_path.exists():
+    project_dir = projects_dir / args.url
+    if not (project_dir / CONFIG_FILENAME).is_file() or not (project_dir / SECRETS_FILENAME).is_file():
         parser.error(f"project {args.url!r} not found in {projects_dir}")
 
-    project = load_project(config_path, secrets_path, workdir_root)
+    project = load_project(project_dir, workdir_root)
 
     if args.user is not None:
         if args.user not in project.users:

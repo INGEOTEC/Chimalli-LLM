@@ -56,21 +56,12 @@ class TokenRedirect(Exception):
 
 
 def get_registry(request: Request) -> ProjectRegistry:
-    registry: ProjectRegistry = request.app.state.registry
-    changed = registry.refresh()
-    if changed:
-        state_cache = request.app.state.state_cache
-        # A project/user that disappeared from the config shouldn't leave
-        # its AnnotationState (and the logical file handle that implies)
-        # alive in the StateCache indefinitely.
-        state_cache.evict_keys_not_in(registry.live_project_user_keys())
-        # A project that got reparsed (even if its uuid/users are unchanged)
-        # may have different output_columns/sample_columns now -- those are
-        # baked into an AnnotationState at construction time, so any cached
-        # instance for it must be dropped and lazily rebuilt.
-        for project_uuid in registry.last_reloaded_uuids:
-            state_cache.evict_project(project_uuid)
-    return registry
+    """Just returns the live registry -- it's kept fresh by a background
+    task (see web/app.py's `_lifespan`/`_refresh_and_evict`), not refreshed
+    on every request anymore. Config/secret changes on disk show up here
+    within REFRESH_INTERVAL_SECONDS, not necessarily on the very next
+    request."""
+    return request.app.state.registry
 
 
 def _strip_token_from_url(request: Request) -> str:

@@ -6,6 +6,8 @@ web/registry.py + web/state.py.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import mimetypes
 from datetime import datetime
 from pathlib import Path
@@ -28,9 +30,55 @@ from .state import StateCache
 
 PACKAGE_DIR = Path(__file__).parent
 
+# How often the background task in `_lifespan` below re-scans --projects-dir,
+# independent of request traffic (replaces the old "refresh on every
+# request" model -- see web/auth.py::get_registry).
+REFRESH_INTERVAL_SECONDS = 10
+
 
 class SetOutputsRequest(BaseModel):
     values: dict[str, Any]
+
+
+def _refresh_and_evict(app: FastAPI) -> None:
+    """Reloads the ProjectRegistry from disk and evicts any StateCache entry
+    invalidated by what changed. Called once at startup and every
+    REFRESH_INTERVAL_SECONDS thereafter (see `_lifespan`), so config/secret
+    changes on disk are picked up on a fixed schedule instead of depending on
+    a request arriving to trigger a check."""
+    registry: ProjectRegistry = app.state.registry
+    changed = registry.refresh()
+    if not changed:
+        return
+    state_cache = app.state.state_cache
+    # A project/user that disappeared from the config shouldn't leave its
+    # AnnotationState (and the logical file handle that implies) alive in
+    # the StateCache indefinitely.
+    state_cache.evict_keys_not_in(registry.live_project_user_keys())
+    # A project that got reparsed (even if its uuid/users are unchanged) may
+    # have different output_columns/sample_columns now -- those are baked
+    # into an AnnotationState at construction time, so any cached instance
+    # for it must be dropped and lazily rebuilt.
+    for project_uuid in registry.last_reloaded_uuids:
+        state_cache.evict_project(project_uuid)
+
+
+async def _refresh_loop(app: FastAPI) -> None:
+    while True:
+        await asyncio.sleep(REFRESH_INTERVAL_SECONDS)
+        _refresh_and_evict(app)
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(app: FastAPI):
+    _refresh_and_evict(app)
+    task = asyncio.create_task(_refresh_loop(app))
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 def create_app(
@@ -40,7 +88,7 @@ def create_app(
     workdir_root = Path(workdir_root)
     projects_dir.mkdir(parents=True, exist_ok=True)
 
-    app = FastAPI(title="Annotator")
+    app = FastAPI(title="Annotator", lifespan=_lifespan)
     app.state.registry = ProjectRegistry(projects_dir, workdir_root)
     app.state.registry.refresh()
     app.state.state_cache = StateCache()

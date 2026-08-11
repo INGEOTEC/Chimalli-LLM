@@ -26,7 +26,7 @@ fastapi/uvicorn/jinja2):
 
 | Dependency | What it's used for |
 | --- | --- |
-| `tomlkit` | Reading/writing `<slug>.config.toml` / `<slug>.secrets.toml`, preserving comments on round-trip |
+| `tomlkit` | Reading/writing each project's `config.toml` / `secrets.toml`, preserving comments on round-trip |
 | `itsdangerous` | Signing the magic-link login's session cookie |
 | `bleach` | Sanitizing HTML before rendering it (`html`/`markdown` columns) |
 | `tinycss2` | Sanitizing the inline `style` bleach lets through (colors used by `token_highlight`/`context_highlight`) |
@@ -36,41 +36,48 @@ fastapi/uvicorn/jinja2):
 
 ## Concepts
 
-- **Project**: a labeling task over a CSV, defined by a
-  `<url>.config.toml` + `<url>.secrets.toml` pair.
-- **`url`**: the project's slug (e.g. `PROJECT_SLUG`). It's **immutable**:
-  the project's `uuid` is derived from it, so "renaming" a project (changing
-  its `url`) requires creating it again with `annotator-init`. The visible
-  title (`name`) can be changed freely.
+- **Project**: a labeling task over a CSV, defined by a subdirectory of
+  `--projects-dir` containing exactly three standardized files:
+  `config.toml`, `secrets.toml`, and `data.csv` (a canonical copy of the
+  input CSV, never edited in place).
+- **Slug**: a project's identity is **always its directory name** (e.g.
+  `--projects-dir/PROJECT_SLUG/`) -- there's no separate `url` field to keep
+  in sync with it. It's **immutable**: the project's `uuid` is derived from
+  it, so "renaming" a project (changing its directory name) requires
+  creating it again with `annotator-init`. The visible title (`name` inside
+  `config.toml`) can be changed freely.
 - **User**: an annotator, identified within a project by a `user` (string
   used as a directory name) and a `name` (display name).
 - **Output column**: one thing annotators fill in per row (see
   [Output columns](#output-columns-the-5-kinds)). A project can have several,
   each independently typed and saved.
-- **`--projects-dir`**: a directory holding every
-  `<url>.config.toml`/`<url>.secrets.toml` pair. A single `annotator-serve`
-  instance serves **every** project it finds there, and picks up changes
-  (editing a config, adding/removing a project, rotating a secret) without
-  restarting the server.
+- **`--projects-dir`**: a directory holding one subdirectory per project. A
+  single `annotator-serve` instance serves **every** project it finds there,
+  and picks up changes (editing a config, adding/removing a project,
+  rotating a secret) automatically -- see
+  [Editing a project on the fly](#editing-a-project-on-the-fly).
 - **`--workdir-root`**: the root directory where each user's private CSV
-  lives, per project (`<workdir-root>/<url>/users/<user>/data.csv`) -- the
-  **full** CSV, with all its output columns, not just the values.
+  lives, per project (`<workdir-root>/<slug>/users/<user>/data.csv`) -- the
+  **full** CSV, with all its output columns, not just the values. This is
+  separate from `--projects-dir`'s `data.csv`, which is the canonical,
+  never-annotated source copy every user's private CSV is provisioned from.
 
-> **Breaking change note**: this version replaced the old single
-> `dataset.label_column`/`dataset.labels` YAML config with a TOML config and
-> a list of typed `dataset.output_columns`. There is no automatic migration:
-> a project created with an older version (`.config.yaml`/`.secrets.yaml`)
-> is invisible to `ProjectRegistry` (a warning is logged if such files are
-> found) and must be recreated with `annotator-init`.
+> **Breaking change note**: this version replaced the old flat
+> `<slug>.config.toml`/`<slug>.secrets.toml` file pair (with a `url` field
+> inside and `dataset.input_csv` pointing at an arbitrary external path)
+> with a project subdirectory containing standardized filenames. There is no
+> automatic migration: a `--projects-dir` with the old flat layout (TOML or
+> the even older YAML) is invisible to `ProjectRegistry` (a warning is
+> logged for each file found) and must be recreated with `annotator-init`.
 
 ## 1. Create a project
 
 Two ways to do it: let `annotator-init` open a text editor on a filled-in
 template (the **default**, and the recommended one), or pass every flag on
-the command line. Either way, `annotator-init` generates
-`<url>.config.toml` + `<url>.secrets.toml` in `--projects-dir`, sets up
-every user's workspace in `--workdir-root`, and prints each user's magic
-link.
+the command line. Either way, `annotator-init` creates
+`<projects-dir>/<slug>/{config.toml,secrets.toml,data.csv}` (copying
+`--input-csv` in as `data.csv`), sets up every user's workspace in
+`--workdir-root`, and prints each user's magic link.
 
 ### By editor (the default)
 
@@ -146,9 +153,11 @@ uv run annotator-init \
 Flags:
 
 - `--name`: the project's display title (editable later).
-- `--url`: the project's **immutable** slug, used in the URL and to derive
-  its `uuid`.
-- `--input-csv`: the CSV to label (it's copied, not edited in place).
+- `--url`: the project's **immutable** slug -- becomes the project's
+  directory name under `--projects-dir` and is used to derive its `uuid`.
+  Not stored inside `config.toml` itself.
+- `--input-csv`: the CSV to label; copied to `<projects-dir>/<slug>/data.csv`
+  (never edited in place).
 - `--labels`: comma-separated list, in the order they map to keys `0`-`9`
   (max. 10). Creates a single `single_select` output column.
 - `--sample-columns`: columns the input CSV must have.
@@ -184,9 +193,12 @@ uv run annotator-serve --projects-dir ./projects --workdir-root ./workdirs
   `127.0.0.1`, the typical use case.
 
 A single instance serves every project under `--projects-dir` under
-`/{url}/...`, and picks up any change to the TOML files (adding a user,
-rotating a secret, adding a new project, adding/changing output columns) on
-the fly, with no restart.
+`/{slug}/...`. A background task rescans `--projects-dir` once at startup
+and every 10 seconds after that, picking up any change to the TOML files
+(adding a user, rotating a secret, adding/removing a project, changing
+output columns) automatically -- no restart, and not tied to request
+traffic, so a change shows up even if nobody hits the server in the
+meantime.
 
 ## Sharing access
 
@@ -217,15 +229,17 @@ and links" section ("Show link" / "Rotate secret") -- both paths leave
 ## Editing a project on the fly
 
 Adding/removing users, changing `theme`/`layout`/`admins`/output columns:
-edit `config.toml` directly, no server restart needed. The next request
-picks up the change (mtime check). An added user is auto-provisioned (their
-private CSV is created) the first time their link is validated; a newly
-added output column is added to every existing user's CSV the same way, the
-first time they make a request after the change.
+edit `config.toml` directly, no server restart needed. The background
+refresh task (every 10 seconds, see [Start the server](#2-start-the-server))
+picks up the change on its own -- no request has to happen first to trigger
+it. An added user is auto-provisioned (their private CSV is created) the
+first time their link is validated; a newly added output column is added to
+every existing user's CSV the same way, the first time they make a request
+after the change.
 
-Limitation: changing `url` is **not** supported (the project's `uuid` is
-derived from it) -- for that, create the project again with
-`annotator-init`.
+Limitation: renaming a project's directory (its slug) is **not** supported
+(the project's `uuid` is derived from it) -- for that, create the project
+again with `annotator-init`.
 
 ## Output columns: the 5 kinds
 
@@ -314,15 +328,19 @@ and `bbox` sit outside this cycle -- they don't have a natural
 
 ## `config.toml` reference
 
+Lives at `<projects-dir>/PROJECT_SLUG/config.toml`, alongside
+`secrets.toml` and `data.csv` in the same directory (see
+[Concepts](#concepts)). The slug is the directory name -- there is no `url`
+field, and no `dataset.input_csv` field either: the dataset is always
+`data.csv` right next to this file.
+
 ```toml
 schema_version = 1
 name = "PROJECT_NAME"                  # display title, editable
-uuid = "b6f1e6d1-...-uuid5"            # derived from `url`, don't edit by hand
-url = "PROJECT_SLUG"                   # immutable slug
+uuid = "b6f1e6d1-...-uuid5"            # derived from the directory name, don't edit by hand
 admins = ["USER_ID_1"]                 # subset of users[].user
 
 [dataset]
-input_csv = "/path/to/DATASET.csv"
 sample_columns = ["question", "response"]        # columns required in the CSV
 display_columns = ["question", "response"]       # columns shown, in order
 

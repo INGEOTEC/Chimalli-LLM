@@ -23,7 +23,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--projects-dir", required=True,
-        help="Directory with each project's <slug>.config.yaml / <slug>.secrets.yaml",
+        help="Directory holding one subdirectory per project (config.toml/secrets.toml/data.csv)",
     )
     parser.add_argument(
         "--workdir-root", required=True,

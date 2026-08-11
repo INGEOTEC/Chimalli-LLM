@@ -1,6 +1,7 @@
-"""CLI to create a new project: generates <url>.config.toml +
-<url>.secrets.toml in --projects-dir, provisions each initial user's
-workspace, and prints each one's magic link.
+"""CLI to create a new project: generates <projects-dir>/<slug>/{config.toml,
+secrets.toml,data.csv}, provisions each initial user's workspace, and prints
+each one's magic link. The project's slug is the directory name -- it isn't
+stored inside config.toml.
 
 Recommended default: run with just --projects-dir/--workdir-root/--input-csv
 (no --name/--labels/--user/...). That opens a commented TOML template, in
@@ -23,13 +24,14 @@ from __future__ import annotations
 
 import argparse
 import csv
+import shutil
 from pathlib import Path
 from typing import Any
 
 import tomlkit
 
 from .cli_init_edit import edit_until_valid, render_edit_template
-from .registry import CONFIG_SUFFIX, SECRETS_SUFFIX, VALID_LAYOUTS, VALID_THEMES, load_project
+from .registry import CONFIG_FILENAME, DATA_FILENAME, SECRETS_FILENAME, VALID_LAYOUTS, VALID_THEMES, load_project
 from .secrets_mgmt import build_magic_link, generate_secret
 from .uuids import compute_project_uuid, compute_user_uuid, is_valid_slug, validate_slug
 from .workspace import ensure_user_workspace
@@ -50,25 +52,30 @@ def _parse_user_arg(raw: str) -> tuple[str, str]:
 
 def finalize_project(
     config_doc: dict[str, Any],
+    input_csv: Path,
     projects_dir: Path,
     workdir_root: Path,
     base_url: str,
     force: bool,
 ) -> None:
     """Given a fully-specified draft config (plain dict or a tomlkit
-    TOMLDocument -- both support the Mapping access used here), computes
-    uuids, writes <url>.config.toml + <url>.secrets.toml, provisions every
-    user's workspace, and prints magic links. The one code path every
-    annotator-init mode (flag-based today, --edit later) converges on."""
-    url = config_doc["url"]
+    TOMLDocument -- both support the Mapping access used here) and the
+    source CSV to copy in, computes uuids, creates
+    <projects_dir>/<url>/{config.toml,secrets.toml,data.csv}, provisions
+    every user's workspace, and prints magic links. The one code path every
+    annotator-init mode (flag-based and --edit) converges on.
+
+    `url` is only ever used here to name the project directory and derive
+    its uuid -- it's popped out and never written to config.toml, since a
+    project's slug is always its directory name (see web/registry.py)."""
+    url = config_doc.pop("url")
     validate_slug(url, "url")
     project_uuid = compute_project_uuid(url)
 
-    config_path = projects_dir / f"{url}{CONFIG_SUFFIX}"
-    secrets_path = projects_dir / f"{url}{SECRETS_SUFFIX}"
-    if (config_path.exists() or secrets_path.exists()) and not force:
+    project_dir = projects_dir / url
+    if project_dir.exists() and not force:
         raise SystemExit(
-            f"a project with url={url!r} already exists in {projects_dir} "
+            f"a project directory named {url!r} already exists in {projects_dir} "
             "(use --force to overwrite; this invalidates existing magic links)"
         )
 
@@ -83,6 +90,11 @@ def finalize_project(
 
     secrets_doc = {"schema_version": 1, "project_uuid": str(project_uuid), "secrets": secrets_map}
 
+    project_dir.mkdir(parents=True, exist_ok=True)
+    config_path = project_dir / CONFIG_FILENAME
+    secrets_path = project_dir / SECRETS_FILENAME
+    shutil.copyfile(input_csv, project_dir / DATA_FILENAME)
+
     with open(config_path, "w", encoding="utf-8") as fh:
         fh.write(tomlkit.dumps(config_doc))
     with open(secrets_path, "w", encoding="utf-8") as fh:
@@ -90,11 +102,11 @@ def finalize_project(
     secrets_path.chmod(0o600)
     config_path.chmod(0o644)
 
-    project = load_project(config_path, secrets_path, workdir_root)
+    project = load_project(project_dir, workdir_root)
     for user in project.users.values():
         ensure_user_workspace(project, user)
 
-    print(f"Project {url!r} created at {config_path} / {secrets_path}")
+    print(f"Project {url!r} created at {project_dir}")
     print(f"Workspaces ready at {project.workdir}")
     print("Access links:")
     for user_id, secret in secrets_map.items():
@@ -104,7 +116,7 @@ def finalize_project(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Creates a new annotation project.")
-    parser.add_argument("--projects-dir", required=True, help="Directory where the .config.toml/.secrets.toml files live")
+    parser.add_argument("--projects-dir", required=True, help="Directory holding one subdirectory per project (config.toml/secrets.toml/data.csv)")
     parser.add_argument("--workdir-root", required=True, help="Root directory of the per-project/user workspaces")
     parser.add_argument(
         "--edit", action="store_true",
@@ -164,7 +176,7 @@ def main() -> None:
             header = list(csv.DictReader(fh).fieldnames or [])
         template_text = render_edit_template(input_csv, header)
         config_doc = edit_until_valid(template_text)
-        finalize_project(config_doc, projects_dir, workdir_root, args.base_url, args.force)
+        finalize_project(config_doc, input_csv, projects_dir, workdir_root, args.base_url, args.force)
         return
 
     if not args.url:
@@ -213,7 +225,6 @@ def main() -> None:
         "name": args.name,
         "url": args.url,
         "dataset": {
-            "input_csv": str(input_csv),
             "sample_columns": sample_columns,
             "display_columns": display_columns,
             "output_columns": [
@@ -230,7 +241,7 @@ def main() -> None:
         "users": users_config,
     }
 
-    finalize_project(config_doc, projects_dir, workdir_root, args.base_url, args.force)
+    finalize_project(config_doc, input_csv, projects_dir, workdir_root, args.base_url, args.force)
 
 
 if __name__ == "__main__":

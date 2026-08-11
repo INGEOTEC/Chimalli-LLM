@@ -63,8 +63,10 @@ def render_edit_template(input_csv: Path, header: list[str]) -> str:
 name = "{PLACEHOLDER}_PROJECT_NAME"
 
 # Immutable URL slug (used in the webapp's URL path and to derive this
-# project's uuid). Lowercase letters/digits/hyphen/underscore only.
-# Cannot be changed later without recreating the project.
+# project's uuid). Lowercase letters/digits/hyphen/underscore only. Used
+# ONLY to name this project's directory (projects_dir/<slug>/) -- it is NOT
+# saved into config.toml itself, since a project's slug is always its
+# directory name. Cannot be changed later without recreating the project.
 url = "{PLACEHOLDER}_PROJECT_SLUG"
 
 # user_id(s) allowed to see /{{url}}/admin. Must be a subset of the `user`
@@ -75,9 +77,10 @@ url = "{PLACEHOLDER}_PROJECT_SLUG"
 admins = ["{PLACEHOLDER}_USER_ID"]
 
 [dataset]
-# Pre-filled with the CSV you passed to --input-csv. Not edited in place --
-# each user gets their own private copy.
-input_csv = "{input_csv}"
+# The CSV you passed to --input-csv ({input_csv}) is copied to this
+# project's own data.csv once you save and exit -- there's no field to set
+# here, and it's never edited in place; each annotator gets their own
+# private copy of it in turn.
 
 # Columns required to be present in the input CSV, and columns rendered as
 # panels in the webapp (in display order). Both default below to EVERY
@@ -244,8 +247,6 @@ def validate_draft_config(doc: tomlkit.TOMLDocument) -> None:
         raise ValueError("'url' is required and must be a valid slug (lowercase/digits/hyphen/underscore)")
 
     dataset = doc.get("dataset") or {}
-    if not dataset.get("input_csv"):
-        raise ValueError("dataset.input_csv is required")
     if not dataset.get("sample_columns"):
         raise ValueError("dataset.sample_columns cannot be empty")
 

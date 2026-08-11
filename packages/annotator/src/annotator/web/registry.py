@@ -1,12 +1,14 @@
-"""Project registry: loads/validates the <slug>.config.toml +
-<slug>.secrets.toml pairs from --projects-dir, and exposes cheap lookups by
-slug/uuid.
+"""Project registry: loads/validates the config.toml + secrets.toml pair
+inside each project's own subdirectory of --projects-dir, and exposes cheap
+lookups by slug/uuid. A project's slug is always its subdirectory's name --
+there's no separate "url" field to keep in sync with it.
 
-`ProjectRegistry.refresh()` is called at the start of every request (see
-web/auth.py); it does a cheap scandir of --projects-dir and only re-parses
-the pairs whose mtime changed since the last refresh. Swapping the live
-dict is atomic under a short lock; TOML parsing/validation never happens
-inside the lock.
+`ProjectRegistry.refresh()` is called once at startup and every
+REFRESH_INTERVAL_SECONDS thereafter by a background task (see
+web/app.py's lifespan), not per-request: it does a cheap scandir of
+--projects-dir and only re-parses the project directories whose mtime
+changed since the last refresh. Swapping the live dict is atomic under a
+short lock; TOML parsing/validation never happens inside the lock.
 """
 
 from __future__ import annotations
@@ -29,10 +31,15 @@ from .uuids import compute_project_uuid, compute_user_uuid, is_valid_slug
 
 logger = logging.getLogger("annotator.registry")
 
-CONFIG_SUFFIX = ".config.toml"
-SECRETS_SUFFIX = ".secrets.toml"
-LEGACY_CONFIG_SUFFIX = ".config.yaml"
-LEGACY_SECRETS_SUFFIX = ".secrets.yaml"
+CONFIG_FILENAME = "config.toml"
+SECRETS_FILENAME = "secrets.toml"
+DATA_FILENAME = "data.csv"
+
+# Old flat-file layouts (a project = two loose files directly in
+# --projects-dir, named "<slug>.config.toml"/"<slug>.secrets.toml", or the
+# even older YAML equivalents) are detected and ignored-with-a-warning, same
+# treatment as the YAML->TOML migration -- never silently adopted.
+_LEGACY_FILE_SUFFIXES = (".config.toml", ".secrets.toml", ".config.yaml", ".secrets.yaml")
 
 VALID_THEMES = {"dark-sidebar", "light", "high-contrast", "solarized"}
 VALID_LAYOUTS = {"stacked", "side-by-side", "sidebar-right"}
@@ -90,20 +97,29 @@ def _load_toml(path: Path) -> dict[str, Any]:
     return data
 
 
-def load_project(
-    config_path: Path, secrets_path: Path, workdir_root: Path
-) -> ProjectRecord:
-    """Loads and validates a config/secrets pair. Raises ProjectConfigError
-    if the whole project must be rejected (invalid project uuid, secrets
-    don't match, invalid url/slugs). Individual users with an invalid uuid
-    are dropped with a warning, they don't bring down the whole project.
-    """
+def load_project(project_dir: Path, workdir_root: Path) -> ProjectRecord:
+    """Loads and validates a project directory (config.toml + secrets.toml +
+    data.csv). Raises ProjectConfigError if the whole project must be
+    rejected (invalid project uuid, secrets don't match, invalid slug).
+    Individual users with an invalid uuid are dropped with a warning, they
+    don't bring down the whole project.
+
+    The project's slug is always `project_dir.name` -- there's no "url"
+    field inside config.toml anymore (a leftover one is ignored with a
+    warning, not an error, since it doesn't affect anything)."""
+    config_path = project_dir / CONFIG_FILENAME
+    secrets_path = project_dir / SECRETS_FILENAME
     config = _load_toml(config_path)
     secrets_doc = _load_toml(secrets_path)
 
-    url = config.get("url")
-    if not url or not is_valid_slug(url):
-        raise ProjectConfigError(f"{config_path}: invalid or missing 'url': {url!r}")
+    url = project_dir.name
+    if not is_valid_slug(url):
+        raise ProjectConfigError(f"{project_dir}: invalid project directory name as slug: {url!r}")
+    if config.get("url"):
+        logger.warning(
+            "%s: ignoring leftover 'url' field -- a project's slug is always its directory name (%r)",
+            config_path, url,
+        )
 
     expected_project_uuid = compute_project_uuid(url)
     config_uuid_raw = config.get("uuid")
@@ -135,9 +151,9 @@ def load_project(
         raise ProjectConfigError(f"{secrets_path}: 'secrets' must be a user -> token mapping")
 
     dataset = config.get("dataset") or {}
-    input_csv = dataset.get("input_csv")
-    if not input_csv:
-        raise ProjectConfigError(f"{config_path}: missing dataset.input_csv")
+    input_csv = project_dir / DATA_FILENAME
+    if not input_csv.is_file():
+        raise ProjectConfigError(f"{project_dir}: missing {DATA_FILENAME}")
     sample_columns = list(dataset.get("sample_columns") or [])
     if not sample_columns:
         raise ProjectConfigError(f"{config_path}: dataset.sample_columns cannot be empty")
@@ -264,7 +280,7 @@ def load_project(
         url=url,
         name=config.get("name", url),
         uuid=config_uuid,
-        input_csv=Path(input_csv),
+        input_csv=input_csv,
         sample_columns=sample_columns,
         display_columns=display_columns,
         column_labels=column_labels,
@@ -291,7 +307,7 @@ class ProjectRegistry:
         self._projects: dict[str, ProjectRecord] = {}
         self._projects_by_uuid: dict[uuid_mod.UUID, ProjectRecord] = {}
         self._mtimes: dict[str, tuple[float, float]] = {}
-        self._warned_legacy: set[str] = set()
+        self._warned_once: set[str] = set()
         self.last_reloaded_uuids: set[uuid_mod.UUID] = set()
 
     def refresh(self) -> bool:
@@ -306,71 +322,69 @@ class ProjectRegistry:
         output_columns) but whose uuid/users stayed the same still needs any
         cached AnnotationState for it purged, since sample_columns/
         output_columns are baked into that cached object at construction
-        time (see web/auth.py, the only caller, which uses this to evict
-        StateCache entries precisely)."""
+        time (see web/app.py's periodic refresh task, the only caller, which
+        uses this to evict StateCache entries precisely)."""
         self.last_reloaded_uuids = set()
         if not self.projects_dir.is_dir():
             logger.warning("projects_dir doesn't exist: %s", self.projects_dir)
             return False
 
-        pairs: dict[str, tuple[Path, Path]] = {}
+        project_dirs: dict[str, Path] = {}
         for entry in os.scandir(self.projects_dir):
-            if not entry.is_file():
-                continue
-            if entry.name.endswith(CONFIG_SUFFIX):
-                stem = entry.name[: -len(CONFIG_SUFFIX)]
-                config_path, secrets_path = pairs.get(stem, (None, None))
-                pairs[stem] = (Path(entry.path), secrets_path)
-            elif entry.name.endswith(SECRETS_SUFFIX):
-                stem = entry.name[: -len(SECRETS_SUFFIX)]
-                config_path, secrets_path = pairs.get(stem, (None, None))
-                pairs[stem] = (config_path, Path(entry.path))
-            elif entry.name.endswith(LEGACY_CONFIG_SUFFIX) or entry.name.endswith(LEGACY_SECRETS_SUFFIX):
-                if entry.name not in self._warned_legacy:
-                    self._warned_legacy.add(entry.name)
+            if entry.is_dir():
+                project_dirs[entry.name] = Path(entry.path)
+            elif entry.is_file() and entry.name.endswith(_LEGACY_FILE_SUFFIXES):
+                if entry.name not in self._warned_once:
+                    self._warned_once.add(entry.name)
                     logger.warning(
-                        "found legacy YAML config %s, ignored -- recreate with annotator-init", entry.name
+                        "found legacy flat-file project %s directly in --projects-dir, ignored -- "
+                        "recreate with annotator-init (a project is now a subdirectory containing "
+                        "%s/%s/%s)", entry.name, CONFIG_FILENAME, SECRETS_FILENAME, DATA_FILENAME,
                     )
 
         new_mtimes: dict[str, tuple[float, float]] = {}
-        stems_needing_reload = []
-        for stem, (config_path, secrets_path) in pairs.items():
-            if config_path is None or secrets_path is None:
+        slugs_needing_reload = []
+        for slug, project_dir in project_dirs.items():
+            config_path = project_dir / CONFIG_FILENAME
+            secrets_path = project_dir / SECRETS_FILENAME
+            if not config_path.is_file() or not secrets_path.is_file():
+                if slug not in self._warned_once:
+                    self._warned_once.add(slug)
+                    logger.warning("%s: missing %s/%s, ignored", project_dir, CONFIG_FILENAME, SECRETS_FILENAME)
                 continue
             mtimes = (config_path.stat().st_mtime, secrets_path.stat().st_mtime)
-            new_mtimes[stem] = mtimes
-            if self._mtimes.get(stem) != mtimes:
-                stems_needing_reload.append(stem)
+            new_mtimes[slug] = mtimes
+            if self._mtimes.get(slug) != mtimes:
+                slugs_needing_reload.append(slug)
 
-        removed_stems = set(self._mtimes) - set(new_mtimes)
+        removed_slugs = set(self._mtimes) - set(new_mtimes)
 
-        if not stems_needing_reload and not removed_stems:
+        if not slugs_needing_reload and not removed_slugs:
             return False
 
         loaded: dict[str, ProjectRecord] = {}
-        for stem in stems_needing_reload:
-            config_path, secrets_path = pairs[stem]
+        for slug in slugs_needing_reload:
             try:
-                loaded[stem] = load_project(config_path, secrets_path, self.workdir_root)
+                loaded[slug] = load_project(project_dirs[slug], self.workdir_root)
             except ProjectConfigError as exc:
-                logger.error("project %r not mounted: %s", stem, exc)
+                logger.error("project %r not mounted: %s", slug, exc)
             except Exception:
-                logger.exception("unexpected error loading project %r", stem)
+                logger.exception("unexpected error loading project %r", slug)
 
         with self._lock:
-            for stem in removed_stems:
-                old = self._projects.pop(stem, None)
+            for slug in removed_slugs:
+                old = self._projects.pop(slug, None)
                 if old is not None:
                     self._projects_by_uuid.pop(old.uuid, None)
-                self._mtimes.pop(stem, None)
-            for stem, record in loaded.items():
-                old = self._projects.get(stem)
+                self._mtimes.pop(slug, None)
+            for slug, record in loaded.items():
+                old = self._projects.get(slug)
                 if old is not None and old.uuid != record.uuid:
                     self._projects_by_uuid.pop(old.uuid, None)
-                self._projects[stem] = record
+                self._projects[slug] = record
                 self._projects_by_uuid[record.uuid] = record
-                self._mtimes[stem] = new_mtimes[stem]
-            # Stems that failed to load (ProjectConfigError) are left as
+                self._mtimes[slug] = new_mtimes[slug]
+            # Slugs that failed to load (ProjectConfigError) are left as
             # they were (serving the last good version) if they already
             # existed; if they never loaded, they simply don't appear in
             # self._projects.
