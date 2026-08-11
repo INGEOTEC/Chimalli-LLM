@@ -81,15 +81,12 @@ async def _lifespan(app: FastAPI):
             await task
 
 
-def create_app(
-    projects_dir: str | Path, workdir_root: str | Path, cookie_secure: bool = False
-) -> FastAPI:
+def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI:
     projects_dir = Path(projects_dir)
-    workdir_root = Path(workdir_root)
     projects_dir.mkdir(parents=True, exist_ok=True)
 
     app = FastAPI(title="Annotator", lifespan=_lifespan)
-    app.state.registry = ProjectRegistry(projects_dir, workdir_root)
+    app.state.registry = ProjectRegistry(projects_dir)
     app.state.registry.refresh()
     app.state.state_cache = StateCache()
     app.state.cookie_secure = cookie_secure

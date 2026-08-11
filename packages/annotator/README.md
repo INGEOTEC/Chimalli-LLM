@@ -37,9 +37,13 @@ fastapi/uvicorn/jinja2):
 ## Concepts
 
 - **Project**: a labeling task over a CSV, defined by a subdirectory of
-  `--projects-dir` containing exactly three standardized files:
-  `config.toml`, `secrets.toml`, and `data.csv` (a canonical copy of the
-  input CSV, never edited in place).
+  `--projects-dir` containing everything about it: `config.toml`,
+  `secrets.toml`, `data.csv` (a canonical copy of the input CSV, never
+  edited in place), and a `users/` subdirectory with one working copy per
+  annotator (`users/<user>/data.csv`, the **full** CSV with all its output
+  columns, not just the values -- provisioned from `data.csv`) plus a
+  `.render_cache/` for generated artifacts (e.g. `matplotlib_plot`). A
+  single `--projects-dir` is the only root this tool needs.
 - **Slug**: a project's identity is **always its directory name** (e.g.
   `--projects-dir/PROJECT_SLUG/`) -- there's no separate `url` field to keep
   in sync with it. It's **immutable**: the project's `uuid` is derived from
@@ -56,39 +60,38 @@ fastapi/uvicorn/jinja2):
   and picks up changes (editing a config, adding/removing a project,
   rotating a secret) automatically -- see
   [Editing a project on the fly](#editing-a-project-on-the-fly).
-- **`--workdir-root`**: the root directory where each user's private CSV
-  lives, per project (`<workdir-root>/<slug>/users/<user>/data.csv`) -- the
-  **full** CSV, with all its output columns, not just the values. This is
-  separate from `--projects-dir`'s `data.csv`, which is the canonical,
-  never-annotated source copy every user's private CSV is provisioned from.
 
 > **Breaking change note**: this version replaced the old flat
 > `<slug>.config.toml`/`<slug>.secrets.toml` file pair (with a `url` field
-> inside and `dataset.input_csv` pointing at an arbitrary external path)
-> with a project subdirectory containing standardized filenames. There is no
-> automatic migration: a `--projects-dir` with the old flat layout (TOML or
-> the even older YAML) is invisible to `ProjectRegistry` (a warning is
-> logged for each file found) and must be recreated with `annotator-init`.
+> inside, `dataset.input_csv` pointing at an arbitrary external path, and a
+> separate `--workdir-root` tree for each user's working copy) with a single
+> project subdirectory holding everything, under standardized filenames.
+> There is no automatic migration: a `--projects-dir` with the old flat
+> layout (TOML or the even older YAML) is invisible to `ProjectRegistry` (a
+> warning is logged for each file found) and must be recreated with
+> `annotator-init`.
 
 ## 1. Create a project
 
 Two ways to do it: let `annotator-init` open a text editor on a filled-in
 template (the **default**, and the recommended one), or pass every flag on
 the command line. Either way, `annotator-init` creates
-`<projects-dir>/<slug>/{config.toml,secrets.toml,data.csv}` (copying
-`--input-csv` in as `data.csv`), sets up every user's workspace in
-`--workdir-root`, and prints each user's magic link.
+`<projects-dir>/<slug>/{config.toml,secrets.toml,data.csv,users/}` (copying
+`--input-csv` in as `data.csv`, provisioning every initial user's working
+copy under `users/`), and prints each one's magic link.
 
 ### By editor (the default)
 
 ```bash
 uv run annotator-init \
-  --projects-dir ./projects --workdir-root ./workdirs \
+  --projects-dir ./projects --url PROJECT_SLUG \
   --input-csv DATASET.csv
 ```
 
-Only `--projects-dir`, `--workdir-root`, `--input-csv` are needed (plus
-optionally `--base-url`/`--force`). Whenever none of the content flags
+`--url` is always required, even in editor mode -- it's what names both the
+project's directory and the draft file below, so it has to be known before
+the editor opens. Otherwise, only `--projects-dir`/`--input-csv` are needed
+(plus optionally `--base-url`/`--force`). Whenever none of the content flags
 (`--name`, `--url`, `--labels`, `--user`, ...) are given, this editor flow
 happens automatically -- no need to remember a `--edit` flag, though passing
 one explicitly does the same thing and silences the one-line notice about
@@ -102,16 +105,20 @@ correctly quoting a long list of CLI flags. It opens `$VISUAL`, then
 of `nvim`/`vim`/`vi`/`nano`/`pico` found on `PATH`, on a generated TOML
 template that:
 
-- Is pre-filled with the real path of `--input-csv` and every column found
-  in its header (as both `sample_columns` and `display_columns` -- trim to
-  what the task actually needs).
+- Is pre-filled with the real path of `--input-csv`, the given `--url`, and
+  every column found in the CSV's header (as both `sample_columns` and
+  `display_columns` -- trim to what the task actually needs).
 - Lists **every** built-in display `kind`/plugin (`markdown`, `html`,
-  `image`, `json_pretty`, `link`, and each bundled plugin with its options
-  -- see [Plugins and column types](#plugins-and-column-types)) as a
-  commented-out `[dataset.column_types.<name>]` example -- uncomment and
-  rename only the ones a given column actually needs; most projects need
-  zero or one of these, so nothing beyond `text` (the default) is active
-  out of the box.
+  `image`, `json_pretty`, `link`, and each bundled plugin) as a
+  commented-out `[dataset.column.<name>]` example -- a column's heading
+  (`label`) and its rendering (`kind`/`plugin`/`options`) are configured
+  together in that **one** table, not split across two. Each plugin example
+  includes a complete, pasteable synthetic value showing exactly what a
+  matching CSV cell should contain -- see
+  [Plugins and column types](#plugins-and-column-types) for the full
+  writeup. Uncomment and rename only the ones a given column actually
+  needs; most projects need zero or one of these, so nothing beyond `text`
+  (the default) is active out of the box.
 - Has one active `[[dataset.output_columns]]` block (`single_select`) plus a
   commented-out example of each of the other 4 kinds, so every shape is
   visible without leaving the file.
@@ -121,15 +128,20 @@ template that:
 - Never contains `uuid` fields -- those are computed and injected after you
   save and exit, never by hand.
 
-On save+exit, the file is re-parsed and validated (valid TOML, no leftover
-`CHANGE_ME_*`, and the same rules `annotator-serve` itself enforces). If
-something's wrong, your editor reopens on the **same file**, with an error
-banner prepended (auto-removed on the next successful save) explaining
-what to fix -- nothing you wrote is lost. This loops until the file
-validates or you abort. Once valid: `uuid`s are injected (into the same
-document, so your comments survive), secrets are generated, the project is
-written, workspaces are provisioned, and the links are printed -- exactly
-the same finalization step the flag-based path uses.
+The file being edited is `./<url>.config.toml.draft`, in the directory
+`annotator-init` was run from -- **not** a `/tmp` tempfile. On save+exit, it
+is re-parsed and validated (valid TOML, no leftover `CHANGE_ME_*`, and the
+same rules `annotator-serve` itself enforces). If something's wrong, your
+editor reopens on the **same file**, with an error banner prepended
+(auto-removed on the next successful save) explaining what to fix --
+nothing you wrote is lost. This loops until the file validates or you
+decide not to reopen the editor -- in which case the draft is simply left
+where it is, and rerunning the exact same command later picks it back up
+instead of starting from a blank template. Once valid: `uuid`s are injected
+(into the same document, so your comments survive), secrets are generated,
+the project is written, workspaces are provisioned, the draft file is
+deleted, and the links are printed -- exactly the same finalization step
+the flag-based path uses.
 
 ### By flags (scripted/non-interactive creation)
 
@@ -141,7 +153,7 @@ editor flow above, or hand-edit the resulting `config.toml` afterwards, see
 
 ```bash
 uv run annotator-init \
-  --projects-dir ./projects --workdir-root ./workdirs \
+  --projects-dir ./projects \
   --name "PROJECT_NAME" --url PROJECT_SLUG \
   --input-csv DATASET.csv \
   --labels LABEL_A,LABEL_B --sample-columns question,response \
@@ -171,17 +183,18 @@ Flags:
   hyphens).
 - `--admin USER_ID` (repeatable): who can see `/{slug}/admin`.
 - `--theme` / `--layout`: see [Available themes and layouts](#available-themes-and-layouts).
-- `--workdir-root`, `--base-url`: same as in `annotator-serve` (`--base-url`
-  is only used to print the links, it isn't stored anywhere).
+- `--base-url`: only used to print the magic links, isn't stored anywhere.
 - `--force`: overwrites an existing project, **regenerating every secret**
   (invalidates every user's existing links).
-- `--edit`: forces the editor flow explicitly; mutually exclusive with the
-  content flags above. Implied whenever none of them are given.
+- `--edit`: forces the editor flow explicitly; mutually exclusive with
+  `--name`/`--labels`/`--sample-columns`/`--display-columns`/`--user`/
+  `--admin` (implied whenever none of those are given -- `--url` is always
+  required either way, so it doesn't affect which mode is picked).
 
 ## 2. Start the server
 
 ```bash
-uv run annotator-serve --projects-dir ./projects --workdir-root ./workdirs
+uv run annotator-serve --projects-dir ./projects
 ```
 
 - `--host`, `--port`: default `127.0.0.1:8000`.
@@ -213,7 +226,7 @@ rotating for security) **without recreating the project**:
 
 ```bash
 # reprints the current link for every user in the project
-uv run annotator-links --projects-dir ./projects --workdir-root ./workdirs --url PROJECT_SLUG
+uv run annotator-links --projects-dir ./projects --url PROJECT_SLUG
 
 # just one user
 uv run annotator-links ... --url PROJECT_SLUG --user USER_ID_1
@@ -278,7 +291,7 @@ step = 0.05                               # optional; omit for a free-typed cont
 name = "region"
 label = "Region of interest"
 kind = "bbox"                             # bounding boxes / points drawn over an image
-source_column = "screenshot"              # must be a display_column with column_types.<col>.kind = "image"
+source_column = "screenshot"              # must be a display_column with dataset.column.<col>.kind = "image"
 choices = ["PERSON", "DEFECT"]            # 1-20; attached to each drawn shape
 shapes = ["box", "point"]                 # optional, default both; restricts what can be drawn
 ```
@@ -303,7 +316,7 @@ and `bbox` sit outside this cycle -- they don't have a natural
 
 `kind = "bbox"` overlays a drawable canvas on top of the image panel of its
 `source_column` (which must be a `display_column` with
-`column_types.<col>.kind = "image"`):
+`dataset.column.<col>.kind = "image"`):
 
 - **Drag** on empty space to draw a box; a plain **click** (no drag) drops a
   point instead. Whichever isn't allowed by `shapes` is silently ignored.
@@ -334,6 +347,14 @@ Lives at `<projects-dir>/PROJECT_SLUG/config.toml`, alongside
 field, and no `dataset.input_csv` field either: the dataset is always
 `data.csv` right next to this file.
 
+> **Breaking change note**: `dataset.column_labels` and
+> `dataset.column_types` (two separate tables) are gone, replaced by one
+> `[dataset.column.<name>]` table per column combining `label` with
+> `kind`/`plugin`/`options`. Unlike the harmless leftover `url` field, a
+> config still using the old two-table schema fails to load with a clear
+> error instead of silently degrading a column's rendering (e.g. an `image`
+> column quietly reverting to plain text).
+
 ```toml
 schema_version = 1
 name = "PROJECT_NAME"                  # display title, editable
@@ -344,19 +365,32 @@ admins = ["USER_ID_1"]                 # subset of users[].user
 sample_columns = ["question", "response"]        # columns required in the CSV
 display_columns = ["question", "response"]       # columns shown, in order
 
-[dataset.column_labels]                # optional
-question = "Question"
-response = "Response"
+# One [dataset.column.<name>] table per display column that needs a nicer
+# heading and/or non-default rendering -- label and kind/plugin/options live
+# together here, not in two separate tables. Omit a column entirely to show
+# it as plain text with its raw CSV name as heading (see Plugins section).
+[dataset.column.question]
+label = "Question"
 
-[dataset.column_types]                 # kind per display column (see Plugins section)
-question = { kind = "text" }                                      # default if omitted
-response = { kind = "markdown" }
-html_evidence = { kind = "html" }
-screenshot = { kind = "image" }
-metadata = { kind = "json_pretty" }
-source_url = { kind = "link" }
-other_csv = { kind = "plugin", plugin = "csv_summary", options = { preview_rows = 10 } }
-chart = { kind = "plugin", plugin = "matplotlib_plot", options = { chart = "bar" } }
+[dataset.column.response]
+label = "Response"
+kind = "markdown"
+[dataset.column.html_evidence]
+kind = "html"
+[dataset.column.screenshot]
+kind = "image"
+[dataset.column.metadata]
+kind = "json_pretty"
+[dataset.column.source_url]
+kind = "link"
+[dataset.column.other_csv]
+kind = "plugin"
+plugin = "csv_summary"
+options = { preview_rows = 10 }
+[dataset.column.chart]
+kind = "plugin"
+plugin = "matplotlib_plot"
+options = { chart = "bar" }
 
 [[dataset.output_columns]]             # see "Output columns: the 5 kinds" above
 name = "label"
@@ -405,16 +439,18 @@ default is used and a warning is left in the process log.
 
 ## Plugins and column types
 
-Each column in `display_columns` declares a `kind` in
-`dataset.column_types` (defaults to `text` if not declared). Built-in types:
+Each column in `display_columns` can declare a `kind` (plus, for plugins,
+`plugin`/`options`) in its own `[dataset.column.<name>]` table -- see
+[`config.toml` reference](#configtoml-reference) -- which defaults to `text`
+if the column has no such table at all. Built-in kinds:
 
 - `text`: plain text (the original behavior).
 - `markdown`: converted to HTML and sanitized.
 - `html`: sanitized (with [`bleach`](https://bleach.readthedocs.io/)) and
   rendered as-is.
 - `image`: the cell is an `http(s)://` URL (referenced directly) or a path
-  relative to the project's workspace (served through a dedicated endpoint).
-  Also required by any `bbox` output column's `source_column`.
+  relative to the project's own directory (served through a dedicated
+  endpoint). Also required by any `bbox` output column's `source_column`.
 - `json_pretty`: the cell is JSON, shown pretty-printed.
 - `link`: the cell is an `http(s)://` URL, shown as a clickable link.
 
@@ -487,7 +523,7 @@ def my_plugin(ctx: RenderContext) -> ResolvedContent:
     return ResolvedContent(mime=OutputMime.TEXT, value="...")
 ```
 
-Then, in the config: `[dataset.column_types.my_column]` `kind = "plugin"`
+Then, in the config: `[dataset.column.my_column]` `kind = "plugin"`
 `plugin = "my_plugin"`. A `plugin:` that isn't in the registry keeps the
 whole project from mounting (fails fast, with a clear message, instead of
 failing on every request).

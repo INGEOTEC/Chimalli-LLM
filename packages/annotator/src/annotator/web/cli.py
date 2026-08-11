@@ -3,7 +3,7 @@
 A single instance serves every project found in --projects-dir (see
 `annotator-init` to create one). Usage example:
 
-    annotator-serve --projects-dir ./projects --workdir-root ./workdirs
+    annotator-serve --projects-dir ./projects
 """
 
 from __future__ import annotations
@@ -23,11 +23,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--projects-dir", required=True,
-        help="Directory holding one subdirectory per project (config.toml/secrets.toml/data.csv)",
-    )
-    parser.add_argument(
-        "--workdir-root", required=True,
-        help="Root directory of the per-project/user workspaces (private CSVs)",
+        help="Directory holding one subdirectory per project (config.toml/secrets.toml/data.csv/users/)",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Listening host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Listening port (default: 8000)")
@@ -41,7 +37,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    app = create_app(args.projects_dir, args.workdir_root, cookie_secure=args.cookie_secure)
+    app = create_app(args.projects_dir, cookie_secure=args.cookie_secure)
 
     url = f"http://{args.host}:{args.port}"
     print(f"Serving projects from {args.projects_dir} -> {url}")

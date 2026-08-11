@@ -97,16 +97,20 @@ def _load_toml(path: Path) -> dict[str, Any]:
     return data
 
 
-def load_project(project_dir: Path, workdir_root: Path) -> ProjectRecord:
+def load_project(project_dir: Path) -> ProjectRecord:
     """Loads and validates a project directory (config.toml + secrets.toml +
-    data.csv). Raises ProjectConfigError if the whole project must be
-    rejected (invalid project uuid, secrets don't match, invalid slug).
-    Individual users with an invalid uuid are dropped with a warning, they
-    don't bring down the whole project.
+    data.csv + a users/ subdirectory for each annotator's private copy).
+    Raises ProjectConfigError if the whole project must be rejected (invalid
+    project uuid, secrets don't match, invalid slug). Individual users with
+    an invalid uuid are dropped with a warning, they don't bring down the
+    whole project.
 
     The project's slug is always `project_dir.name` -- there's no "url"
     field inside config.toml anymore (a leftover one is ignored with a
-    warning, not an error, since it doesn't affect anything)."""
+    warning, not an error, since it doesn't affect anything). Everything
+    specific to this running project -- the dataset, each user's working
+    copy, the render cache -- lives under this same `project_dir`; there's
+    no separate --workdir-root tree anymore."""
     config_path = project_dir / CONFIG_FILENAME
     secrets_path = project_dir / SECRETS_FILENAME
     config = _load_toml(config_path)
@@ -158,13 +162,25 @@ def load_project(project_dir: Path, workdir_root: Path) -> ProjectRecord:
     if not sample_columns:
         raise ProjectConfigError(f"{config_path}: dataset.sample_columns cannot be empty")
     display_columns = list(dataset.get("display_columns") or sample_columns)
-    column_labels = dict(dataset.get("column_labels") or {})
-    column_types = parse_column_types(dataset.get("column_types"))
+
+    if "column_labels" in dataset or "column_types" in dataset:
+        raise ProjectConfigError(
+            f"{config_path}: dataset.column_labels/dataset.column_types are gone -- "
+            "configure each column once under [dataset.column.<name>] instead "
+            "(label/kind/plugin/options together), see the README's config.toml reference"
+        )
+    column_cfg_raw = dataset.get("column") or {}
+    column_labels = {
+        name: cfg["label"]
+        for name, cfg in column_cfg_raw.items()
+        if isinstance(cfg, dict) and cfg.get("label")
+    }
+    column_types = parse_column_types(column_cfg_raw)
     for col, cfg in column_types.items():
         name = cfg.plugin if cfg.kind is HandlerKind.PLUGIN else cfg.kind.value
         if name not in HANDLER_REGISTRY:
             raise ProjectConfigError(
-                f"{config_path}: dataset.column_types.{col} references an unknown "
+                f"{config_path}: dataset.column.{col} references an unknown "
                 f"handler: {name!r}"
             )
 
@@ -200,7 +216,7 @@ def load_project(project_dir: Path, workdir_root: Path) -> ProjectRecord:
             if source_cfg is None or source_cfg.kind is not HandlerKind.IMAGE:
                 raise ProjectConfigError(
                     f"{config_path}: output column {col.name!r} (bbox) source_column "
-                    f"{col.source_column!r} must have column_types.{col.source_column}.kind = \"image\""
+                    f"{col.source_column!r} must have dataset.column.{col.source_column}.kind = \"image\""
                 )
 
     ui = config.get("ui") or {}
@@ -215,7 +231,7 @@ def load_project(project_dir: Path, workdir_root: Path) -> ProjectRecord:
 
     admins_raw = set(config.get("admins") or [])
 
-    project_workdir = workdir_root / url
+    project_workdir = project_dir
     render_cache_dir = project_workdir / ".render_cache"
 
     raw_users = config.get("users") or []
@@ -300,9 +316,8 @@ def load_project(project_dir: Path, workdir_root: Path) -> ProjectRecord:
 
 
 class ProjectRegistry:
-    def __init__(self, projects_dir: Path, workdir_root: Path):
+    def __init__(self, projects_dir: Path):
         self.projects_dir = Path(projects_dir)
-        self.workdir_root = Path(workdir_root)
         self._lock = threading.RLock()
         self._projects: dict[str, ProjectRecord] = {}
         self._projects_by_uuid: dict[uuid_mod.UUID, ProjectRecord] = {}
@@ -365,7 +380,7 @@ class ProjectRegistry:
         loaded: dict[str, ProjectRecord] = {}
         for slug in slugs_needing_reload:
             try:
-                loaded[slug] = load_project(project_dirs[slug], self.workdir_root)
+                loaded[slug] = load_project(project_dirs[slug])
             except ProjectConfigError as exc:
                 logger.error("project %r not mounted: %s", slug, exc)
             except Exception:

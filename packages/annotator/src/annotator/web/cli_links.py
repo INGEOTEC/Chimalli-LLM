@@ -19,7 +19,6 @@ def main() -> None:
         description="Shows or rotates the magic link of one or every user of a project."
     )
     parser.add_argument("--projects-dir", required=True)
-    parser.add_argument("--workdir-root", required=True)
     parser.add_argument("--url", required=True, help="Project slug")
     parser.add_argument("--user", default=None, help="Limit to this user_id (default: all)")
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
@@ -30,12 +29,11 @@ def main() -> None:
     args = parser.parse_args()
 
     projects_dir = Path(args.projects_dir)
-    workdir_root = Path(args.workdir_root)
     project_dir = projects_dir / args.url
     if not (project_dir / CONFIG_FILENAME).is_file() or not (project_dir / SECRETS_FILENAME).is_file():
         parser.error(f"project {args.url!r} not found in {projects_dir}")
 
-    project = load_project(project_dir, workdir_root)
+    project = load_project(project_dir)
 
     if args.user is not None:
         if args.user not in project.users:

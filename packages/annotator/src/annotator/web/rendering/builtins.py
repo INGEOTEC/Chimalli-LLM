@@ -1,7 +1,7 @@
 """Built-in handlers: text, markdown, html, image, json_pretty, link.
 
 Registered under the same HANDLER_REGISTRY as the plugins (see registry.py);
-`dataset.column_types[col].kind` references directly the name they're
+`dataset.column.<col>.kind` references directly the name they're
 registered under here.
 """
 

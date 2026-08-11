@@ -2,7 +2,9 @@
 config-facing) vs. what was produced (OutputMime, output-facing). See
 web/rendering/registry.py and web/rendering/builtins.py for the actual
 resolution; this module only defines the data structures and the parsing of
-`dataset.column_types` from config.yaml.
+each `[dataset.column.<name>]` entry's kind/plugin/options (label lives in
+the same TOML table, but is read separately by web/registry.py -- this
+module only cares about the rendering-relevant keys).
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ class OutputMime(str, Enum):
 
 @dataclass(frozen=True)
 class ColumnTypeConfig:
-    """Parsed form of one dataset.column_types entry."""
+    """Parsed form of one dataset.column.<name> entry's kind/plugin/options."""
 
     kind: HandlerKind
     plugin: str | None = None
@@ -86,11 +88,12 @@ DEFAULT_COLUMN_TYPE = ColumnTypeConfig(kind=HandlerKind.TEXT)
 
 
 def parse_column_types(raw: dict[str, Any] | None) -> dict[str, ColumnTypeConfig]:
-    """Parses dataset.column_types. Doesn't validate that a referenced
-    `plugin:` exists in HANDLER_REGISTRY -- the caller does that
-    (web/registry.py's load_project), once the plugin registry is already
-    populated, to avoid a circular import between this module and
-    registry.py/plugins/*.
+    """Parses the kind/plugin/options keys out of each `dataset.column.<name>`
+    entry (a `label` key may be present alongside them -- read separately by
+    the caller, ignored here). Doesn't validate that a referenced `plugin:`
+    exists in HANDLER_REGISTRY -- the caller does that (web/registry.py's
+    load_project), once the plugin registry is already populated, to avoid a
+    circular import between this module and registry.py/plugins/*.
     """
     raw = raw or {}
     out: dict[str, ColumnTypeConfig] = {}
@@ -101,15 +104,15 @@ def parse_column_types(raw: dict[str, Any] | None) -> dict[str, ColumnTypeConfig
             kind = HandlerKind(kind_raw)
         except ValueError as exc:
             raise ValueError(
-                f"invalid dataset.column_types.{column}.kind: {kind_raw!r}"
+                f"invalid dataset.column.{column}.kind: {kind_raw!r}"
             ) from exc
         plugin = spec.get("plugin")
         if kind is HandlerKind.PLUGIN and not plugin:
             raise ValueError(
-                f"dataset.column_types.{column}: kind=plugin requires 'plugin:'"
+                f"dataset.column.{column}: kind=plugin requires 'plugin:'"
             )
         options = spec.get("options") or {}
         if not isinstance(options, dict):
-            raise ValueError(f"dataset.column_types.{column}.options must be a mapping")
+            raise ValueError(f"dataset.column.{column}.options must be a mapping")
         out[column] = ColumnTypeConfig(kind=kind, plugin=plugin, options=options)
     return out
