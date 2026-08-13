@@ -7,7 +7,22 @@ somewhere in this cell's text are listed in the color legend rendered below
 the text -- this plugin only affects how a display column is rendered; it
 has no logical link to any output column (a group's `label` may happen to
 match a categorical output column's choice, purely as a naming convention
-for the annotator, never as a wired-up connection)."""
+for the annotator, never as a wired-up connection).
+
+Two ways to supply the groups:
+
+1. `options.groups` (static, defined once in config.toml): the cell is then
+   just plain text -- this is the common case, since the same fixed
+   vocabulary/categories usually apply to every row in a column.
+2. No `options.groups`: the cell itself holds JSON
+   `{"text": "...", "groups": [...]}`, for the rarer case of genuinely
+   per-row groups (e.g. entities extracted per-row by an upstream model).
+
+Anything more elaborate than "highlight groups of words with a color" is
+better served by pre-formatting the cell as `kind: html` yourself, or by a
+small dedicated plugin (see README's "Writing a new plugin"), rather than
+stretching this one to cover it.
+"""
 
 from __future__ import annotations
 
@@ -156,18 +171,22 @@ def render_context_highlight(ctx: RenderContext) -> ResolvedContent:
     if not val:
         return ResolvedContent(mime=OutputMime.TEXT, value="")
 
-    text = ""
-    groups_raw: list[Any] = []
-
-    if val.startswith("{"):
-        try:
-            data = json.loads(val)
-            text = str(data.get("text", ""))
-            groups_raw = data.get("groups") or data.get("target_groups") or []
-        except Exception:
-            text = val
-    else:
+    options_groups = ctx.options.get("groups")
+    if options_groups:
         text = val
+        groups_raw: list[Any] = options_groups
+    else:
+        text = ""
+        groups_raw = []
+        if val.startswith("{"):
+            try:
+                data = json.loads(val)
+                text = str(data.get("text", ""))
+                groups_raw = data.get("groups") or data.get("target_groups") or []
+            except Exception:
+                text = val
+        else:
+            text = val
 
     if not groups_raw or not text:
         return ResolvedContent(mime=OutputMime.TEXT, value=text)

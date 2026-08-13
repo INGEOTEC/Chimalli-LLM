@@ -156,3 +156,97 @@ def test_context_highlight_unmatched_group_hidden_from_legend(tmp_path: Path):
     assert "Presente" in legend
     assert "Ausente" not in legend
 
+
+def test_context_highlight_groups_from_options(tmp_path: Path):
+    # options.groups (static, config-defined) -> the cell is just plain
+    # text, no JSON wrapper needed at all.
+    handler = HANDLER_REGISTRY["context_highlight"]
+    ctx = RenderContext(
+        column="text",
+        value="El gato negro corre rapido",
+        row={},
+        options={"groups": [{"tokens": ["gato", "corre"], "color": "#ff0000", "label": "Sujeto"}], "window_size": 0},
+        project_root=tmp_path, cache_dir=tmp_path, row_index=0,
+    )
+    res = handler(ctx)
+    assert res.mime == OutputMime.HTML
+    assert "gato" in res.value
+    assert "Sujeto" in res.value.split("context-highlight-legend")[1]
+
+
+def test_context_highlight_options_groups_override_cell_json(tmp_path: Path):
+    # When options.groups is set, the cell is treated as plain text even if
+    # it happens to look like JSON -- options.groups always wins.
+    handler = HANDLER_REGISTRY["context_highlight"]
+    ctx = RenderContext(
+        column="text",
+        value='{"not": "parsed as json when options.groups is set"}',
+        row={},
+        options={"groups": [{"tokens": ["not"], "color": "#ff0000", "label": "G"}], "window_size": 0},
+        project_root=tmp_path, cache_dir=tmp_path, row_index=0,
+    )
+    res = handler(ctx)
+    assert res.mime == OutputMime.HTML
+    # the raw cell text (HTML-escaped) is what got rendered, not JSON-decoded
+    assert "{&quot;" in res.value
+
+
+def test_token_highlight_vocabulary_from_options(tmp_path: Path):
+    # options.vocabulary (static, config-defined) -> the cell is just plain
+    # text, no JSON wrapper needed at all.
+    handler = HANDLER_REGISTRY["token_highlight"]
+    ctx = RenderContext(
+        column="text",
+        value="This is an excellent and amazing result",
+        row={},
+        options={"vocabulary": [{"tokens": ["excellent", "amazing"], "score": 0.9, "label": "positive"}]},
+        project_root=tmp_path, cache_dir=tmp_path, row_index=0,
+    )
+    res = handler(ctx)
+    assert res.mime == OutputMime.HTML
+    assert "token-highlight" in res.value
+    assert "excellent" in res.value
+    assert "amazing" in res.value
+    assert "positive (0.90)" in res.value
+
+
+def test_token_highlight_vocabulary_word_boundary_and_no_match(tmp_path: Path):
+    handler = HANDLER_REGISTRY["token_highlight"]
+    # "cat" must not light up inside "category" -- whole-word matching only.
+    ctx = RenderContext(
+        column="text",
+        value="a category, not a cat",
+        row={},
+        options={"vocabulary": [{"tokens": ["cat"], "score": 1.0, "label": "animal"}]},
+        project_root=tmp_path, cache_dir=tmp_path, row_index=0,
+    )
+    res = handler(ctx)
+    assert res.value.count('class="token-highlight"') == 1
+
+    # A vocabulary with no matches in this cell falls back to plain text.
+    ctx_no_match = RenderContext(
+        column="text", value="nothing relevant here", row={},
+        options={"vocabulary": [{"tokens": ["excellent"], "score": 0.9}]},
+        project_root=tmp_path, cache_dir=tmp_path, row_index=0,
+    )
+    res_no_match = handler(ctx_no_match)
+    assert res_no_match.mime == OutputMime.TEXT
+
+
+def test_token_highlight_vocabulary_skips_overlapping_matches(tmp_path: Path):
+    # Two vocabulary entries both matching the same word must not produce
+    # broken/overlapping markup -- the later-starting match is dropped.
+    handler = HANDLER_REGISTRY["token_highlight"]
+    ctx = RenderContext(
+        column="text",
+        value="the bank is closed",
+        row={},
+        options={"vocabulary": [
+            {"tokens": ["bank"], "score": 0.5, "label": "finance"},
+            {"tokens": ["bank"], "score": 0.9, "label": "geography"},
+        ]},
+        project_root=tmp_path, cache_dir=tmp_path, row_index=0,
+    )
+    res = handler(ctx)
+    assert res.value.count('class="token-highlight"') == 1
+

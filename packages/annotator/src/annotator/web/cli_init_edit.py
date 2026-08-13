@@ -160,20 +160,44 @@ admins = ["{PLACEHOLDER}_USER_ID"]
 # [dataset.column.some_scored_text_column]
 # kind = "plugin"
 # plugin = "token_highlight"
-# # Example cell value for this column:
+# # Recommended: a static vocabulary of words with a fixed importance score,
+# # defined once here -- the cell is then just plain text, nothing to format:
+# options = {{ vocabulary = [
+#   {{ tokens = ["excellent", "amazing"], score = 0.9, label = "positive" }},
+#   {{ tokens = ["terrible", "awful"], score = 0.9, label = "negative" }},
+# ] }}
+# # Example cell value for this column: The dog barked loudly, it was amazing
+# #
+# # Alternative (no options.vocabulary): for genuinely per-row/dynamic scores
+# # that a static list can't express (e.g. a model's own per-token output),
+# # the cell itself holds JSON instead:
 # # {{"text": "The dog barked loudly", "spans": [{{"start": 4, "end": 7, "score": 0.9, "label": "subject"}}]}}
 
 # [dataset.column.some_keyword_text_column]
 # kind = "plugin"
 # plugin = "context_highlight"
-# options = {{ window_size = 3, min_opacity = 0.15 }}  # both optional, these are the defaults
-# # Example cell value for this column:
-# # {{"text": "The suspect fled the scene quickly", "groups": [{{"tokens": ["suspect", "fled"], "color": "#e91e63", "label": "Person"}}, {{"tokens": ["scene"], "color": "#4caf50", "label": "Location"}}]}}
+# # Recommended: a static list of word groups, defined once here -- the cell
+# # is then just plain text, nothing to format:
+# options = {{ window_size = 3, min_opacity = 0.15, groups = [
+#   {{ tokens = ["suspect", "fled"], color = "#e91e63", label = "Person" }},
+#   {{ tokens = ["scene"], color = "#4caf50", label = "Location" }},
+# ] }}
+# # Example cell value for this column: The suspect fled the scene quickly
+# #
+# # Alternative (no options.groups): for genuinely per-row/dynamic groups
+# # that a static list can't express, the cell itself holds JSON instead:
+# # {{"text": "...", "groups": [{{"tokens": [...], "color": "...", "label": "..."}}]}}
 
 # [dataset.column.some_llm_column]
 # kind = "plugin"
 # plugin = "llm_summary"             # STUB: does nothing until a backend is wired up in code, see README
 # # Example cell value for this column: any free text to summarize
+
+# For anything more elaborate than what these plugins cover -- conditional
+# formatting, mixed structure, nested markup -- it's usually simpler to
+# pre-format the cell yourself as kind = "html", or write a small dedicated
+# plugin (see README's "Writing a new plugin"), than to stretch one of the
+# above to fit.
 
 # ----------------------------------------------------------------------------
 # Output columns: what annotators actually fill in for each row. At least one

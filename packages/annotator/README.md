@@ -470,17 +470,31 @@ A `kind: plugin` delegates to a registered `plugin:`. Included:
   against another column of the same row, or have the cell itself hold a
   JSON object with two of `a`/`left`/`old` and `b`/`right`/`new`. Optional
   `options.label_a`/`options.label_b` to caption the two sides.
-- `token_highlight`: the cell holds a JSON object
+- `token_highlight`: highlights words with an opacity driven by a score.
+  Two ways to supply it, same idea in both: **static** (recommended, the
+  common case) via `options.vocabulary`, a list of
+  `{"tokens": [...], "score": 0.0-1.0, "label": "..."}` entries defined once
+  in `config.toml` -- the cell is then just **plain text**, scanned for
+  whole-word matches of each entry's tokens (`tokens`/`keywords`/`patterns`
+  all accepted; `"regex": true` to treat entries as regex patterns instead
+  of literal words; overlapping matches keep the earlier one and drop the
+  rest). Or **dynamic**, when scores genuinely vary per row in a way a
+  static list can't express (e.g. a model's own per-token output): omit
+  `options.vocabulary`, and the cell itself holds a JSON object
   `{"text": "...", "spans": [{"start": 0, "end": 5, "score": 0.8, "label": "unsafe"}]}`
-  (`spans`/`highlights` both accepted); each span is wrapped in a `<mark>`
-  whose highlight opacity scales with `score` and whose tooltip shows
+  (`spans`/`highlights` both accepted). Either way, each match is wrapped in
+  a `<mark>` whose opacity scales with its score and whose tooltip shows
   `label`/`score` -- useful for red-teaming/safety-style annotation tasks.
 - `context_highlight`: marks one or more **groups of words/patterns** in a
   text, fading the highlight color into the neighboring words on each side
-  instead of only the exact match. The cell holds a JSON object
+  instead of only the exact match. Same two ways to supply the groups:
+  **static** (recommended) via `options.groups`, defined once in
+  `config.toml` -- the cell is then just **plain text**. Or **dynamic**, for
+  genuinely per-row groups (e.g. entities extracted per-row by an upstream
+  model): omit `options.groups`, and the cell itself holds a JSON object
   `{"text": "...", "groups": [...]}` (`groups`/`target_groups` both
-  accepted); each group is either a plain list of words, or an object
-  `{"tokens": [...], "color": "#rrggbb", "label": "..."}` (`tokens`/
+  accepted). Either way, each group is either a plain list of words, or an
+  object `{"tokens": [...], "color": "#rrggbb", "label": "..."}` (`tokens`/
   `keywords`/`patterns` all accepted for the word list; `color` defaults to
   a 6-color palette by group order; set `"regex": true` to treat entries as
   regex patterns instead of literal words). Word matches are whole-word
@@ -503,6 +517,12 @@ A `kind: plugin` delegates to a registered `plugin:`. Included:
   `annotator.web.rendering.plugins.llm_summary.set_llm_backend(my_backend)`
   (an object with a `complete(prompt, text) -> str` method) before the first
   cell is resolved; nothing else in the pipeline changes.
+
+Anything more elaborate than what these plugins cover -- conditional
+formatting, mixed structure, nested markup -- is usually simpler to
+pre-format yourself as `kind: html`, or to write a small dedicated plugin
+(see [Writing a new plugin](#writing-a-new-plugin) below), than to stretch
+one of the bundled ones to fit.
 
 ### Writing a new plugin
 
