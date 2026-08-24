@@ -116,3 +116,16 @@ def test_sanitize_html_details_summary():
     assert "<details>" in cleaned
     assert "<summary>Instrucciones</summary>" in cleaned
     assert "<p>Texto detallado</p>" in cleaned
+
+
+def test_load_project_sidebar_width(tmp_path: Path):
+    proj_dir = tmp_path / "width_proj"
+    _create_sample_project(proj_dir)
+    # Update config with sidebar_width
+    config_path = proj_dir / "config.toml"
+    doc = tomlkit.parse(config_path.read_text(encoding="utf-8"))
+    doc["ui"]["sidebar_width"] = "380px"
+    config_path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+
+    project = load_project(proj_dir)
+    assert project.sidebar_width == "380px"

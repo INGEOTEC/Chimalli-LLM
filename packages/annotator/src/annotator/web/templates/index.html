@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="stylesheet" href="/static/themes/{{ theme }}.css" />
 </head>
-<body class="layout-{{ layout }}">
+<body class="layout-{{ layout }}"{% if sidebar_width %} style="--sidebar-width: {{ sidebar_width }};"{% endif %}>
   <div class="layout">
     <aside class="sidebar">
       <div class="project-meta">

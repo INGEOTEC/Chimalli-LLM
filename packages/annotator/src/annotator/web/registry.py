@@ -82,6 +82,7 @@ class ProjectRecord:
     description: str | None = None
     description_html: str = ""
     instructions_position: str = DEFAULT_INSTRUCTIONS_POSITION
+    sidebar_width: str | None = None
     users_by_uuid: dict[uuid_mod.UUID, UserRecord] = field(repr=False, default_factory=dict)
     user_id_by_secret: dict[str, str] = field(repr=False, default_factory=dict)
     secret_fp_by_user: dict[str, str] = field(repr=False, default_factory=dict)
@@ -236,6 +237,9 @@ def load_project(project_dir: Path) -> ProjectRecord:
         logger.warning("%s: unknown ui.layout (%r), using %r", config_path, layout, DEFAULT_LAYOUT)
         layout = DEFAULT_LAYOUT
 
+    sidebar_width_raw = ui.get("sidebar_width")
+    sidebar_width = str(sidebar_width_raw) if sidebar_width_raw is not None else None
+
     description_raw = config.get("description") or config.get("instructions")
     if description_raw is None and isinstance(config.get("dataset"), dict):
         description_raw = config["dataset"].get("description") or config["dataset"].get("instructions")
@@ -343,6 +347,7 @@ def load_project(project_dir: Path) -> ProjectRecord:
         description=description,
         description_html=description_html,
         instructions_position=instructions_position,
+        sidebar_width=sidebar_width,
         users_by_uuid=users_by_uuid,
         user_id_by_secret=user_id_by_secret,
         secret_fp_by_user=secret_fp_by_user,

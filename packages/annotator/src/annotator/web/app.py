@@ -128,6 +128,7 @@ def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI
                 "slug": project.url,
                 "theme": project.theme,
                 "layout": project.layout,
+                "sidebar_width": project.sidebar_width,
                 "task_description": project.description_html,
                 "instructions_position": project.instructions_position,
             },

@@ -56,8 +56,10 @@ body {
 }
 
 .sidebar {
-  width: 300px;
-  flex: 0 0 300px;
+  width: var(--sidebar-width, fit-content);
+  min-width: 280px;
+  max-width: clamp(340px, 40vw, 650px);
+  flex: 0 0 auto;
   background: var(--sidebar-bg);
   color: var(--sidebar-fg);
   padding: 16px;
@@ -65,6 +67,7 @@ body {
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
+  resize: horizontal;
 }
 
 .project-meta {
@@ -193,6 +196,7 @@ body {
 
 .output-options--stack {
   flex-direction: column;
+  width: 100%;
 }
 
 .output-options--wrap {
@@ -211,6 +215,8 @@ body {
   font-size: 15px;
   cursor: pointer;
   text-align: left;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .label-button .key,
