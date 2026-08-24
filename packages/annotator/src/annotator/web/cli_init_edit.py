@@ -23,7 +23,7 @@ from pathlib import Path
 import tomlkit
 
 from .outputs import OutputColumnError, parse_output_columns
-from .registry import VALID_LAYOUTS, VALID_THEMES
+from .registry import VALID_INSTRUCTIONS_POSITIONS, VALID_LAYOUTS, VALID_THEMES
 from .uuids import is_valid_slug
 
 PLACEHOLDER = "CHANGE_ME"
@@ -66,6 +66,14 @@ def render_edit_template(input_csv: Path, url: str, header: list[str]) -> str:
 
 # Display title, shown in the webapp header. Change freely later.
 name = "{PLACEHOLDER}_PROJECT_NAME"
+
+# Optional: task description / guidelines for annotators (supports Markdown).
+# Rendered in the web UI at the position configured in ui.instructions_position below.
+# description = """
+# ### Guía de Anotación
+# - Lea cuidadosamente el contenido presentado.
+# - Seleccione las opciones correspondientes.
+# """
 
 # Immutable URL slug, given via --url and pre-filled here. It's ONLY used to
 # name this project's directory (projects_dir/{url}/) -- it is NOT saved
@@ -247,6 +255,7 @@ choices = ["{PLACEHOLDER}_CHOICE_1", "{PLACEHOLDER}_CHOICE_2"]   # 1-10 items; m
 [ui]
 theme = "dark-sidebar"    # dark-sidebar (default) | light | high-contrast | solarized
 layout = "stacked"        # stacked (default) | side-by-side | sidebar-right
+# instructions_position = "top"   # top (default) | bottom | collapsible
 
 # One [[users]] block per annotator. `user` is used as a directory name
 # (lowercase/digits/hyphen/underscore); `name` is the display name. Add more
@@ -308,6 +317,14 @@ def validate_draft_config(doc: tomlkit.TOMLDocument) -> None:
     layout = ui.get("layout")
     if layout is not None and layout not in VALID_LAYOUTS:
         raise ValueError(f"ui.layout must be one of {sorted(VALID_LAYOUTS)}")
+    instructions_position = (
+        ui.get("instructions_position")
+        or ui.get("description_position")
+        or doc.get("instructions_position")
+        or doc.get("description_position")
+    )
+    if instructions_position is not None and instructions_position not in VALID_INSTRUCTIONS_POSITIONS:
+        raise ValueError(f"ui.instructions_position must be one of {sorted(VALID_INSTRUCTIONS_POSITIONS)}")
 
     users = doc.get("users") or []
     if not users:

@@ -128,6 +128,8 @@ def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI
                 "slug": project.url,
                 "theme": project.theme,
                 "layout": project.layout,
+                "task_description": project.description_html,
+                "instructions_position": project.instructions_position,
             },
         )
 
@@ -143,6 +145,8 @@ def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI
             "column_labels": project.column_labels,
             "output_columns": [c.client_json() for c in project.output_columns],
             "per_column_labeled_count": state.per_column_counts(),
+            "description": project.description,
+            "instructions_position": project.instructions_position,
         }
 
     @app.get("/{slug}/api/rows/{index}")

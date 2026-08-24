@@ -22,10 +22,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import markdown as markdown_lib
 import tomlkit
 
 from .outputs import OutputColumnConfig, OutputColumnError, OutputKind, parse_output_columns
 from .rendering import HANDLER_REGISTRY
+from .rendering.sanitize import sanitize_html
 from .rendering.types import ColumnTypeConfig, HandlerKind, parse_column_types
 from .uuids import compute_project_uuid, compute_user_uuid, is_valid_slug
 
@@ -43,8 +45,10 @@ _LEGACY_FILE_SUFFIXES = (".config.toml", ".secrets.toml", ".config.yaml", ".secr
 
 VALID_THEMES = {"dark-sidebar", "light", "high-contrast", "solarized"}
 VALID_LAYOUTS = {"stacked", "side-by-side", "sidebar-right"}
+VALID_INSTRUCTIONS_POSITIONS = {"top", "bottom", "collapsible", "dropdown"}
 DEFAULT_THEME = "dark-sidebar"
 DEFAULT_LAYOUT = "stacked"
+DEFAULT_INSTRUCTIONS_POSITION = "top"
 
 
 def secret_fingerprint(secret: str) -> str:
@@ -75,13 +79,16 @@ class ProjectRecord:
     theme: str
     layout: str
     users: dict[str, UserRecord]
-    users_by_uuid: dict[uuid_mod.UUID, UserRecord] = field(repr=False)
-    user_id_by_secret: dict[str, str] = field(repr=False)
-    secret_fp_by_user: dict[str, str] = field(repr=False)
-    workdir: Path = field(repr=False)
-    render_cache_dir: Path = field(repr=False)
-    config_path: Path = field(repr=False)
-    secrets_path: Path = field(repr=False)
+    description: str | None = None
+    description_html: str = ""
+    instructions_position: str = DEFAULT_INSTRUCTIONS_POSITION
+    users_by_uuid: dict[uuid_mod.UUID, UserRecord] = field(repr=False, default_factory=dict)
+    user_id_by_secret: dict[str, str] = field(repr=False, default_factory=dict)
+    secret_fp_by_user: dict[str, str] = field(repr=False, default_factory=dict)
+    workdir: Path = field(repr=False, default_factory=Path)
+    render_cache_dir: Path = field(repr=False, default_factory=Path)
+    config_path: Path = field(repr=False, default_factory=Path)
+    secrets_path: Path = field(repr=False, default_factory=Path)
 
     def list_annotator_csvs(self) -> dict[str, Path]:
         return {u.user_id: u.data_csv for u in self.users.values()}
@@ -229,6 +236,34 @@ def load_project(project_dir: Path) -> ProjectRecord:
         logger.warning("%s: unknown ui.layout (%r), using %r", config_path, layout, DEFAULT_LAYOUT)
         layout = DEFAULT_LAYOUT
 
+    description_raw = config.get("description") or config.get("instructions")
+    if description_raw is None and isinstance(config.get("dataset"), dict):
+        description_raw = config["dataset"].get("description") or config["dataset"].get("instructions")
+    description = str(description_raw) if description_raw is not None else None
+    if description:
+        description_html = sanitize_html(markdown_lib.markdown(description, extensions=["fenced_code", "tables"]))
+    else:
+        description_html = ""
+
+    instructions_pos_raw = (
+        ui.get("instructions_position")
+        or ui.get("description_position")
+        or config.get("instructions_position")
+        or config.get("description_position")
+        or DEFAULT_INSTRUCTIONS_POSITION
+    )
+    if instructions_pos_raw not in VALID_INSTRUCTIONS_POSITIONS:
+        logger.warning(
+            "%s: unknown instructions_position (%r), using %r",
+            config_path,
+            instructions_pos_raw,
+            DEFAULT_INSTRUCTIONS_POSITION,
+        )
+        instructions_pos_raw = DEFAULT_INSTRUCTIONS_POSITION
+    if instructions_pos_raw == "dropdown":
+        instructions_pos_raw = "collapsible"
+    instructions_position = instructions_pos_raw
+
     admins_raw = set(config.get("admins") or [])
 
     project_workdir = project_dir
@@ -305,6 +340,9 @@ def load_project(project_dir: Path) -> ProjectRecord:
         theme=theme,
         layout=layout,
         users=users,
+        description=description,
+        description_html=description_html,
+        instructions_position=instructions_position,
         users_by_uuid=users_by_uuid,
         user_id_by_secret=user_id_by_secret,
         secret_fp_by_user=secret_fp_by_user,

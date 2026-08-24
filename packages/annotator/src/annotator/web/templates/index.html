@@ -47,7 +47,28 @@
       <div class="csv-path" title="{{ csv_path }}">{{ csv_path }}</div>
     </aside>
 
-    <main class="content" id="content-panels"></main>
+    <main class="content">
+      {% if task_description and instructions_position == "top" %}
+      <section class="panel task-description task-description--top">
+        {{ task_description | safe }}
+      </section>
+      {% elif task_description and instructions_position == "collapsible" %}
+      <details class="panel task-description task-description--collapsible">
+        <summary class="task-description__summary">Instrucciones de la tarea</summary>
+        <div class="task-description__content">
+          {{ task_description | safe }}
+        </div>
+      </details>
+      {% endif %}
+
+      <div id="content-panels" class="content-panels"></div>
+
+      {% if task_description and instructions_position == "bottom" %}
+      <section class="panel task-description task-description--bottom">
+        {{ task_description | safe }}
+      </section>
+      {% endif %}
+    </main>
   </div>
 
   <script src="/static/app.js"></script>

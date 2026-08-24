@@ -12,7 +12,7 @@ BASE_TAGS = [
     "p", "br", "b", "i", "em", "strong", "u", "code", "pre", "span", "div",
     "ul", "ol", "li", "blockquote", "h1", "h2", "h3", "h4", "a",
     "table", "thead", "tbody", "tr", "td", "th",
-    "del", "ins", "mark", "audio", "source"
+    "del", "ins", "mark", "audio", "source", "details", "summary"
 ]
 BASE_ATTRS = {
     "a": ["href", "title", "target", "rel"],

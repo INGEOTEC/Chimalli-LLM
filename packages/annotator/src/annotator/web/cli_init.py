@@ -36,7 +36,15 @@ from typing import Any
 import tomlkit
 
 from .cli_init_edit import edit_until_valid, render_edit_template
-from .registry import CONFIG_FILENAME, DATA_FILENAME, SECRETS_FILENAME, VALID_LAYOUTS, VALID_THEMES, load_project
+from .registry import (
+    CONFIG_FILENAME,
+    DATA_FILENAME,
+    SECRETS_FILENAME,
+    VALID_INSTRUCTIONS_POSITIONS,
+    VALID_LAYOUTS,
+    VALID_THEMES,
+    load_project,
+)
 from .secrets_mgmt import build_magic_link, generate_secret
 from .uuids import compute_project_uuid, compute_user_uuid, is_valid_slug, validate_slug
 from .workspace import ensure_user_workspace
@@ -144,6 +152,13 @@ def main() -> None:
         help='Initial user: user_id:"Display Name". Repeatable.',
     )
     parser.add_argument("--admin", action="append", default=[], dest="admins", help="user_id with dashboard access. Repeatable.")
+    parser.add_argument("--description", default=None, help="Description or instructions for the annotation task (supports Markdown)")
+    parser.add_argument(
+        "--instructions-position",
+        default="top",
+        choices=sorted(VALID_INSTRUCTIONS_POSITIONS),
+        help="Position of the instructions panel in the web UI (top, bottom, collapsible; default: top)",
+    )
     parser.add_argument("--theme", default="dark-sidebar", choices=sorted(VALID_THEMES))
     parser.add_argument("--layout", default="stacked", choices=sorted(VALID_LAYOUTS))
     parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Only used to print the magic links")
@@ -162,7 +177,15 @@ def main() -> None:
     # --url is always required now (it names the draft file below even in
     # editor mode), so it no longer counts as a "content flag" deciding
     # editor-vs-flags -- only the others do.
-    content_flags = (args.name, args.labels, args.sample_columns, args.display_columns, args.users, args.admins)
+    content_flags = (
+        args.name,
+        args.description,
+        args.labels,
+        args.sample_columns,
+        args.display_columns,
+        args.users,
+        args.admins,
+    )
     any_content_flag = any(content_flags)
 
     if args.edit and any_content_flag:
@@ -229,8 +252,9 @@ def main() -> None:
         if not is_valid_slug(user_id):
             parser.error(f"invalid --user {user_id!r} (must be a slug: lowercase/digits/hyphen)")
 
-    users_config = [{"name": name, "user": user_id} for user_id, name in args.users]
-    datetime_column = args.label_datetime_column or f"{args.label_column}_datetime"
+    ui_config = {"theme": args.theme, "layout": args.layout}
+    if args.instructions_position and args.instructions_position != "top":
+        ui_config["instructions_position"] = "collapsible" if args.instructions_position == "dropdown" else args.instructions_position
 
     config_doc = {
         "schema_version": 1,
@@ -248,10 +272,12 @@ def main() -> None:
                 }
             ],
         },
-        "ui": {"theme": args.theme, "layout": args.layout},
+        "ui": ui_config,
         "admins": args.admins,
         "users": users_config,
     }
+    if args.description:
+        config_doc["description"] = args.description
 
     finalize_project(config_doc, input_csv, projects_dir, args.base_url, args.force)
 

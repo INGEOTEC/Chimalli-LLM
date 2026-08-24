@@ -182,6 +182,8 @@ Flags:
   annotator. `USER_ID` is used as a directory name (lowercase, digits,
   hyphens).
 - `--admin USER_ID` (repeatable): who can see `/{slug}/admin`.
+- `--description`: optional task description / annotation instructions (supports Markdown).
+- `--instructions-position`: `top` (default), `bottom`, or `collapsible` (`dropdown`).
 - `--theme` / `--layout`: see [Available themes and layouts](#available-themes-and-layouts).
 - `--base-url`: only used to print the magic links, isn't stored anywhere.
 - `--force`: overwrites an existing project, **regenerating every secret**
@@ -253,6 +255,28 @@ after the change.
 Limitation: renaming a project's directory (its slug) is **not** supported
 (the project's `uuid` is derived from it) -- for that, create the project
 again with `annotator-init`.
+
+## Task description and annotation guidelines
+
+Projects can specify guidelines or instructions for annotators in `config.toml` using `description` (or `instructions`), supporting Markdown:
+
+```toml
+name = "My Project"
+description = """
+### Annotation Guidelines
+- Read the sample text carefully.
+- Pick the category that best matches the intent.
+"""
+
+[ui]
+theme = "dark-sidebar"
+layout = "stacked"
+instructions_position = "top"   # "top" (default), "bottom", or "collapsible"
+```
+
+- `instructions_position = "top"`: renders the guidelines panel at the top above the data panels.
+- `instructions_position = "bottom"`: renders the guidelines panel below the data panels.
+- `instructions_position = "collapsible"` (or `"dropdown"`): renders a collapsible `<details>` panel at the top.
 
 ## Output columns: the 5 kinds
 
@@ -623,13 +647,12 @@ not per-project or per-user).
   project name and the annotator's name at the top -- one block per
   configured output column (except `bbox`, which is drawn over its image
   panel instead, see [`bbox`](#bbox-regions-and-points-over-an-image)).
-- `0`-`9`: pick/toggle an option in the **active** `single_select`/
-  `multi_select` column (highlighted, **not** saved yet) -- see
-  ["active" column](#keyboard-control-with-multiple-categorical-columns-the-active-column)
-  when a project has more than one.
-- `Tab` / `Shift+Tab`: cycle which categorical column is active.
-- Range columns (`int_range`/`float_range`): drag the slider or type an
-  exact value in the number input next to it.
+- `0`-`9`: pick/toggle an option or value in the **active** output column
+  (`single_select`, `multi_select`, or `int_range`/`float_range` within `[min, max]`,
+  highlighted, **not** saved yet).
+- `Tab` / `Shift+Tab`: cycle which output column is active.
+- Range columns (`int_range`/`float_range`): set via number key shortcut when active,
+  drag the slider, or type an exact value in the number input next to it.
 - `Enter` or the "Confirm and next" button: saves every touched output
   column (whichever they are, regardless of which one is "active") with a
   timestamp, and jumps to the next incompletely-labeled row.

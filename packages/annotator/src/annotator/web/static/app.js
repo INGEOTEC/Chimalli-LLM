@@ -34,7 +34,9 @@ function isRowComplete(row) {
 }
 
 function computeSelectableColumns() {
-  selectableColumns = outputColumns.filter((c) => c.kind === "single_select" || c.kind === "multi_select");
+  selectableColumns = outputColumns.filter(
+    (c) => c.kind === "single_select" || c.kind === "multi_select" || c.kind === "int_range" || c.kind === "float_range"
+  );
   if (activeSelectableIndex >= selectableColumns.length) {
     activeSelectableIndex = 0;
   }
@@ -755,19 +757,40 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (/^[0-9]$/.test(event.key)) {
+    if (event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) {
+      return;
+    }
     const col = activeColumn();
     if (!col) return;
     const digit = Number(event.key);
-    if (digit >= col.choices.length) return;
-    event.preventDefault();
-    const choice = col.choices[digit];
-    if (col.kind === "multi_select") {
-      toggleMultiChoice(col, choice);
-      return;
+    if (col.kind === "single_select" || col.kind === "multi_select") {
+      if (!col.choices || digit >= col.choices.length) return;
+      event.preventDefault();
+      const choice = col.choices[digit];
+      if (col.kind === "multi_select") {
+        toggleMultiChoice(col, choice);
+        return;
+      }
+      pendingValues[col.name] = choice;
+      touchedColumns.add(col.name);
+      updateControlHighlight();
+    } else if (col.kind === "int_range" || col.kind === "float_range") {
+      if (col.min !== null && col.min !== undefined && col.max !== null && col.max !== undefined) {
+        if (digit >= col.min && digit <= col.max) {
+          event.preventDefault();
+          pendingValues[col.name] = digit;
+          touchedColumns.add(col.name);
+          const block = document.querySelector(`.output-block[data-column="${col.name}"]`);
+          if (block) {
+            const numInput = block.querySelector(".range-number");
+            const sliderInput = block.querySelector(".range-slider");
+            if (numInput) numInput.value = digit;
+            if (sliderInput) sliderInput.value = digit;
+          }
+          updateControlHighlight();
+        }
+      }
     }
-    pendingValues[col.name] = choice;
-    touchedColumns.add(col.name);
-    updateControlHighlight();
   }
 });
 
