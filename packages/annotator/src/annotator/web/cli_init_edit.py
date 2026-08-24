@@ -67,6 +67,9 @@ def render_edit_template(input_csv: Path, url: str, header: list[str]) -> str:
 # Display title, shown in the webapp header. Change freely later.
 name = "{PLACEHOLDER}_PROJECT_NAME"
 
+# Optional: group name to categorize related annotation projects (e.g. for bulk export and navigation).
+# group = "my-project-group"
+
 # Optional: task description / guidelines for annotators (supports Markdown).
 # Rendered in the web UI at the position configured in ui.instructions_position below.
 # description = """

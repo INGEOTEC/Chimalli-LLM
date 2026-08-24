@@ -34,6 +34,8 @@ def main() -> None:
         parser.error(f"project {args.url!r} not found in {projects_dir}")
 
     project = load_project(project_dir)
+    group_str = f" [group: {project.group}]" if project.group else ""
+    print(f"Project: {project.name} ({args.url}){group_str}")
 
     if args.user is not None:
         if args.user not in project.users:

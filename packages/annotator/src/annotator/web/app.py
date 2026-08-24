@@ -22,7 +22,7 @@ from pydantic import BaseModel
 
 from .admin import compute_stats, load_output_values_by_user
 from .auth import COOKIE_NAME, Identity, TokenRedirect, get_registry, require_admin, resolve_identity
-from .export import build_export_zip
+from .export import build_export_zip, build_group_export_zip
 from .registry import ProjectRegistry
 from .rendering import render_column, render_row
 from .secrets_mgmt import build_magic_link, get_or_create_cookie_signing_key, get_user_secret, rotate_user_secret
@@ -112,7 +112,12 @@ def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI
     @app.get("/", response_class=HTMLResponse)
     def root_index(request: Request, registry: ProjectRegistry = Depends(get_registry)):
         projects = sorted(registry.all_projects(), key=lambda p: p.name.lower())
-        return templates.TemplateResponse(request, "projects_index.html", {"projects": projects})
+        grouped_projects = registry.projects_by_group()
+        return templates.TemplateResponse(
+            request,
+            "projects_index.html",
+            {"projects": projects, "grouped_projects": grouped_projects},
+        )
 
     @app.get("/{slug}/", response_class=HTMLResponse)
     def project_index(slug: str, request: Request, identity: Identity = Depends(resolve_identity)):
@@ -212,18 +217,40 @@ def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI
         }
 
     @app.get("/{slug}/admin", response_class=HTMLResponse)
-    def admin_index(slug: str, request: Request, identity: Identity = Depends(require_admin)):
+    def admin_index(
+        slug: str,
+        request: Request,
+        identity: Identity = Depends(require_admin),
+        registry: ProjectRegistry = Depends(get_registry),
+    ):
+        group_projects = registry.projects_in_group(identity.project.group) if identity.project.group else []
         return templates.TemplateResponse(
             request,
             "admin.html",
-            {"project_name": identity.project.name, "slug": identity.project.url, "theme": identity.project.theme},
+            {
+                "project_name": identity.project.name,
+                "slug": identity.project.url,
+                "theme": identity.project.theme,
+                "group": identity.project.group,
+                "group_projects": group_projects,
+            },
         )
 
     @app.get("/{slug}/api/admin/stats")
-    def api_admin_stats(slug: str, identity: Identity = Depends(require_admin)):
+    def api_admin_stats(
+        slug: str,
+        identity: Identity = Depends(require_admin),
+        registry: ProjectRegistry = Depends(get_registry),
+    ):
         values_by_user = load_output_values_by_user(identity.project)
         stats = compute_stats(identity.project, values_by_user)
         stats["output_columns"] = [c.client_json() for c in identity.project.output_columns]
+        stats["group"] = identity.project.group
+        if identity.project.group:
+            stats["group_projects"] = [
+                {"name": p.name, "url": p.url}
+                for p in registry.projects_in_group(identity.project.group)
+            ]
         return stats
 
     @app.get("/{slug}/api/admin/export.zip")
@@ -231,6 +258,43 @@ def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI
         zip_bytes = build_export_zip(identity.project)
         stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
         filename = f"{identity.project.url}-export-{stamp}.zip"
+        return Response(
+            content=zip_bytes,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/{slug}/api/admin/export-group.zip")
+    def api_admin_export_group(
+        slug: str,
+        identity: Identity = Depends(require_admin),
+        registry: ProjectRegistry = Depends(get_registry),
+    ):
+        project = identity.project
+        if not project.group:
+            raise HTTPException(status_code=400, detail="Este proyecto no pertenece a ningún grupo.")
+
+        group_projects = registry.projects_in_group(project.group)
+        user_id = identity.user.user_id
+
+        unauthorized_projects = [
+            p.name
+            for p in group_projects
+            if (user_id not in p.users or not p.users[user_id].is_admin)
+        ]
+        if unauthorized_projects:
+            missing_str = ", ".join(unauthorized_projects)
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"Acceso denegado: el usuario '{user_id}' no tiene permisos de administrador "
+                    f"en los siguientes proyectos del grupo '{project.group}': {missing_str}"
+                ),
+            )
+
+        zip_bytes = build_group_export_zip(project.group, group_projects)
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+        filename = f"group-{project.group}-export-{stamp}.zip"
         return Response(
             content=zip_bytes,
             media_type="application/zip",

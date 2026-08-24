@@ -159,6 +159,7 @@ def main() -> None:
         choices=sorted(VALID_INSTRUCTIONS_POSITIONS),
         help="Position of the instructions panel in the web UI (top, bottom, collapsible; default: top)",
     )
+    parser.add_argument("--group", default=None, help="Group name to organize related annotation projects")
     parser.add_argument("--theme", default="dark-sidebar", choices=sorted(VALID_THEMES))
     parser.add_argument("--layout", default="stacked", choices=sorted(VALID_LAYOUTS))
     parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Only used to print the magic links")
@@ -179,6 +180,7 @@ def main() -> None:
     # editor-vs-flags -- only the others do.
     content_flags = (
         args.name,
+        args.group,
         args.description,
         args.labels,
         args.sample_columns,
@@ -276,6 +278,8 @@ def main() -> None:
         "admins": args.admins,
         "users": users_config,
     }
+    if args.group:
+        config_doc["group"] = args.group
     if args.description:
         config_doc["description"] = args.description
 

@@ -122,22 +122,43 @@ def resolve_identity(
 
     grants = _read_grants(request)
     grant = grants.get(str(project.uuid))
-    if grant is None:
-        raise HTTPException(status_code=401, detail=_GENERIC_AUTH_ERROR)
+    if grant is not None:
+        try:
+            user_uuid = uuid_mod.UUID(str(grant.get("user_uuid")))
+        except (ValueError, TypeError, AttributeError):
+            user_uuid = None
+        if user_uuid is not None:
+            user = project.users_by_uuid.get(user_uuid)
+            if user is not None and project.secret_fp_by_user.get(user.user_id) == grant.get("secret_fp"):
+                ensure_user_workspace(project, user)
+                return Identity(project=project, user=user)
 
-    try:
-        user_uuid = uuid_mod.UUID(str(grant.get("user_uuid")))
-    except (ValueError, TypeError, AttributeError):
-        raise HTTPException(status_code=401, detail=_GENERIC_AUTH_ERROR)
+    if project.group:
+        for peer_project in registry.projects_in_group(project.group):
+            if peer_project.uuid == project.uuid:
+                continue
+            peer_grant = grants.get(str(peer_project.uuid))
+            if not peer_grant:
+                continue
+            try:
+                peer_user_uuid = uuid_mod.UUID(str(peer_grant.get("user_uuid")))
+            except (ValueError, TypeError, AttributeError):
+                continue
+            peer_user = peer_project.users_by_uuid.get(peer_user_uuid)
+            if peer_user is None or peer_project.secret_fp_by_user.get(peer_user.user_id) != peer_grant.get("secret_fp"):
+                continue
 
-    user = project.users_by_uuid.get(user_uuid)
-    if user is None:
-        raise HTTPException(status_code=401, detail=_GENERIC_AUTH_ERROR)
-    if project.secret_fp_by_user.get(user.user_id) != grant.get("secret_fp"):
-        raise HTTPException(status_code=401, detail=_GENERIC_AUTH_ERROR)
+            if peer_user.user_id in project.users:
+                target_user = project.users[peer_user.user_id]
+                ensure_user_workspace(project, target_user)
+                return Identity(project=project, user=target_user)
+            else:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Acceso denegado: el usuario '{peer_user.user_id}' no está registrado en el proyecto '{project.url}' del grupo '{project.group}'.",
+                )
 
-    ensure_user_workspace(project, user)
-    return Identity(project=project, user=user)
+    raise HTTPException(status_code=401, detail=_GENERIC_AUTH_ERROR)
 
 
 def require_admin(identity: Identity = Depends(resolve_identity)) -> Identity:

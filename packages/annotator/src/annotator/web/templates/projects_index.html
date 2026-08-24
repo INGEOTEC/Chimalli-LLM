@@ -8,22 +8,43 @@
     body { background: #f5f5f5; }
     .wrap { max-width: 640px; margin: 48px auto; padding: 0 16px; color: #1a1a1a; }
     .wrap h1 { font-size: 20px; }
-    .wrap ul { list-style: none; padding: 0; }
-    .wrap li { background: #fff; border-radius: 8px; padding: 14px 18px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .group-heading { font-size: 15px; margin: 24px 0 10px; color: #444; border-bottom: 2px solid #ddd; padding-bottom: 4px; }
+    .wrap ul { list-style: none; padding: 0; margin-bottom: 18px; }
+    .wrap li { background: #fff; border-radius: 8px; padding: 14px 18px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex; justify-content: space-between; align-items: center; }
     .wrap li a { text-decoration: none; color: #1a1a1a; font-weight: 600; }
+    .wrap li a:hover { color: #0056b3; }
+    .group-badge { font-size: 11px; background: #e0e0e0; color: #555; padding: 2px 8px; border-radius: 12px; }
     .wrap p.empty { color: #666; }
-    .wrap p.hint { color: #666; font-size: 13px; }
+    .wrap p.hint { color: #666; font-size: 13px; margin-top: 24px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <h1>Proyectos de anotacion</h1>
     {% if projects %}
-    <ul>
-      {% for project in projects %}
-      <li><a href="/{{ project.url }}/">{{ project.name }}</a></li>
-      {% endfor %}
-    </ul>
+      {% if grouped_projects %}
+        {% for group_name, projs in grouped_projects.items() %}
+          {% if group_name %}
+            <h2 class="group-heading">Grupo: {{ group_name }}</h2>
+          {% elif grouped_projects|length > 1 %}
+            <h2 class="group-heading">Otros proyectos</h2>
+          {% endif %}
+          <ul>
+            {% for project in projs %}
+            <li>
+              <a href="/{{ project.url }}/">{{ project.name }}</a>
+              {% if project.group %}<span class="group-badge">{{ project.group }}</span>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        {% endfor %}
+      {% else %}
+        <ul>
+          {% for project in projects %}
+          <li><a href="/{{ project.url }}/">{{ project.name }}</a></li>
+          {% endfor %}
+        </ul>
+      {% endif %}
     {% else %}
     <p class="empty">No hay proyectos configurados todavia.</p>
     {% endif %}

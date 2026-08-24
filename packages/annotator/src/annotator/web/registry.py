@@ -83,6 +83,7 @@ class ProjectRecord:
     description_html: str = ""
     instructions_position: str = DEFAULT_INSTRUCTIONS_POSITION
     sidebar_width: str | None = None
+    group: str | None = None
     users_by_uuid: dict[uuid_mod.UUID, UserRecord] = field(repr=False, default_factory=dict)
     user_id_by_secret: dict[str, str] = field(repr=False, default_factory=dict)
     secret_fp_by_user: dict[str, str] = field(repr=False, default_factory=dict)
@@ -240,6 +241,9 @@ def load_project(project_dir: Path) -> ProjectRecord:
     sidebar_width_raw = ui.get("sidebar_width")
     sidebar_width = str(sidebar_width_raw) if sidebar_width_raw is not None else None
 
+    group_raw = config.get("group")
+    group = str(group_raw).strip() if group_raw is not None and str(group_raw).strip() else None
+
     description_raw = config.get("description") or config.get("instructions")
     if description_raw is None and isinstance(config.get("dataset"), dict):
         description_raw = config["dataset"].get("description") or config["dataset"].get("instructions")
@@ -348,6 +352,7 @@ def load_project(project_dir: Path) -> ProjectRecord:
         description_html=description_html,
         instructions_position=instructions_position,
         sidebar_width=sidebar_width,
+        group=group,
         users_by_uuid=users_by_uuid,
         user_id_by_secret=user_id_by_secret,
         secret_fp_by_user=secret_fp_by_user,
@@ -472,3 +477,27 @@ class ProjectRegistry:
     def all_projects(self) -> list[ProjectRecord]:
         with self._lock:
             return list(self._projects.values())
+
+    def projects_in_group(self, group: str) -> list[ProjectRecord]:
+        with self._lock:
+            return sorted(
+                [p for p in self._projects.values() if p.group == group],
+                key=lambda p: p.name.lower(),
+            )
+
+    def all_groups(self) -> list[str]:
+        with self._lock:
+            groups = {p.group for p in self._projects.values() if p.group}
+            return sorted(groups, key=str.lower)
+
+    def projects_by_group(self) -> dict[str | None, list[ProjectRecord]]:
+        with self._lock:
+            result: dict[str | None, list[ProjectRecord]] = {}
+            for grp in self.all_groups():
+                result[grp] = [p for p in self._projects.values() if p.group == grp]
+                result[grp].sort(key=lambda p: p.name.lower())
+            ungrouped = [p for p in self._projects.values() if not p.group]
+            if ungrouped:
+                ungrouped.sort(key=lambda p: p.name.lower())
+                result[None] = ungrouped
+            return result

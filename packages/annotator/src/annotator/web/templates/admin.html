@@ -50,9 +50,31 @@
     </table>
   </section>
 
+  {% if group %}
+  <section>
+    <h2>Grupo: <span style="font-weight: normal; color: var(--link);">{{ group }}</span></h2>
+    <p style="font-size: 13px; margin: 6px 0;">Proyectos que pertenecen a este grupo:</p>
+    <ul style="padding-left: 20px; font-size: 13px; line-height: 1.6;">
+      {% for p in group_projects %}
+      <li>
+        <strong>{{ p.name }}</strong> (<code>{{ p.url }}</code>)
+        {% if p.url == slug %}
+        <em>(este proyecto)</em>
+        {% else %}
+        &mdash; <a href="/{{ p.url }}/admin">Panel de administración &rarr;</a> | <a href="/{{ p.url }}/">Anotador &rarr;</a>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   <section>
     <h2>Exportar</h2>
     <a class="confirm-button" href="api/admin/export.zip">Descargar export (.zip)</a>
+    {% if group %}
+    <a class="confirm-button" href="api/admin/export-group.zip">Descargar export del grupo ({{ group }}) (.zip)</a>
+    {% endif %}
   </section>
 
   <script src="/static/admin.js"></script>

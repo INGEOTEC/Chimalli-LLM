@@ -182,6 +182,7 @@ Flags:
   annotator. `USER_ID` is used as a directory name (lowercase, digits,
   hyphens).
 - `--admin USER_ID` (repeatable): who can see `/{slug}/admin`.
+- `--group`: optional group name to organize related projects together.
 - `--description`: optional task description / annotation instructions (supports Markdown).
 - `--instructions-position`: `top` (default), `bottom`, or `collapsible` (`dropdown`).
 - `--theme` / `--layout`: see [Available themes and layouts](#available-themes-and-layouts).
@@ -277,6 +278,20 @@ instructions_position = "top"   # "top" (default), "bottom", or "collapsible"
 - `instructions_position = "top"`: renders the guidelines panel at the top above the data panels.
 - `instructions_position = "bottom"`: renders the guidelines panel below the data panels.
 - `instructions_position = "collapsible"` (or `"dropdown"`): renders a collapsible `<details>` panel at the top.
+
+## Project groups and consolidated export
+
+Related annotation projects can be grouped together by setting `group = "..."` at the top level of `config.toml`:
+
+```toml
+name = "Jailbreak Safety Eval - Part 1"
+group = "jailbreak-eval"
+```
+
+Benefits of grouping projects:
+- **Index & Admin Navigation**: Projects in the same group are organized under group sections on the main page (`/`) and directly accessible from each other's admin panels (`/{slug}/admin`).
+- **Single Sign-On across Group**: A valid session token in one project automatically grants access to all other projects in the same group that have the same `user_id` registered (without needing separate login links). If a user attempts to access a peer project where their `user_id` is not registered, a clear 403 error is displayed.
+- **Consolidated Group Export**: Administrators can download a complete ZIP containing data and agreement stats for every project in the group (`/{slug}/api/admin/export-group.zip`). The system enforces that the requesting administrator has admin permissions across **all** projects in the group before generating the export.
 
 ## Output columns: the 5 kinds
 
