@@ -51,6 +51,10 @@ function setActiveIndex(newIndex) {
   const n = selectableColumns.length;
   activeSelectableIndex = ((newIndex % n) + n) % n;
   renderOutputControls();
+  const activeBlock = document.querySelector(".output-block--active");
+  if (activeBlock && typeof activeBlock.scrollIntoView === "function") {
+    activeBlock.scrollIntoView({ block: "nearest" });
+  }
 }
 
 function updateActiveIndicator() {
@@ -648,13 +652,36 @@ function renderRow() {
   attachBboxOverlays();
 }
 
+function resetRowViewportAndFocus() {
+  if (
+    document.activeElement &&
+    document.activeElement !== document.body &&
+    typeof document.activeElement.blur === "function"
+  ) {
+    document.activeElement.blur();
+  }
+  const content = document.querySelector(".content");
+  if (content) {
+    content.scrollTop = 0;
+    content.scrollLeft = 0;
+  }
+  const sidebar = document.querySelector(".sidebar");
+  if (sidebar) {
+    sidebar.scrollTop = 0;
+    sidebar.scrollLeft = 0;
+  }
+  window.scrollTo(0, 0);
+}
+
 async function loadRow(index) {
   const res = await fetch(`api/rows/${index}`);
   if (!res.ok) return;
   currentRow = await res.json();
   currentIndex = index;
+  activeSelectableIndex = 0;
   seedPendingValues();
   renderRow();
+  resetRowViewportAndFocus();
 }
 
 async function loadState() {
@@ -709,7 +736,8 @@ async function confirmAndAdvance() {
   }
 }
 
-document.getElementById("confirm-button").addEventListener("click", () => {
+document.getElementById("confirm-button").addEventListener("click", (event) => {
+  event.currentTarget.blur();
   confirmAndAdvance();
 });
 
