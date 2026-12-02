@@ -237,6 +237,13 @@ function updateProgress() {
   document.getElementById("progress-fill").style.width = `${pct}%`;
 }
 
+function updateNavButtons() {
+  const prevBtn = document.getElementById("prev-button");
+  const nextBtn = document.getElementById("next-button");
+  if (prevBtn) prevBtn.disabled = total === 0 || currentIndex <= 0;
+  if (nextBtn) nextBtn.disabled = total === 0 || currentIndex >= total - 1;
+}
+
 function updateControlHighlight() {
   document.querySelectorAll(".output-block").forEach((block) => {
     const name = block.dataset.column;
@@ -650,6 +657,7 @@ function renderRow() {
 
   renderOutputControls();
   attachBboxOverlays();
+  updateNavButtons();
 }
 
 function resetRowViewportAndFocus() {
@@ -700,6 +708,7 @@ async function loadState() {
   document.getElementById("instructions-tab").hidden = selectableColumns.length <= 1;
 
   updateProgress();
+  updateNavButtons();
   if (total > 0) {
     await loadRow(data.current_index);
   }
@@ -736,9 +745,26 @@ async function confirmAndAdvance() {
   }
 }
 
+function navigateRow(delta) {
+  const target = currentIndex + delta;
+  if (target < 0 || target >= total) return;
+  if (touchedColumns.size > 0 && !confirm("Hay cambios sin guardar en esta fila. ¿Descartar y salir?")) return;
+  loadRow(target);
+}
+
 document.getElementById("confirm-button").addEventListener("click", (event) => {
   event.currentTarget.blur();
   confirmAndAdvance();
+});
+
+document.getElementById("prev-button").addEventListener("click", (event) => {
+  event.currentTarget.blur();
+  navigateRow(-1);
+});
+
+document.getElementById("next-button").addEventListener("click", (event) => {
+  event.currentTarget.blur();
+  navigateRow(1);
 });
 
 // El Enter sobre un <button> enfocado dispara ademas un "click" nativo del
@@ -778,10 +804,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
     event.preventDefault();
-    const target = currentIndex + (event.key === "ArrowLeft" ? -1 : 1);
-    if (target < 0 || target >= total) return;
-    if (touchedColumns.size > 0 && !confirm("Hay cambios sin guardar en esta fila. ¿Descartar y salir?")) return;
-    loadRow(target);
+    navigateRow(event.key === "ArrowLeft" ? -1 : 1);
     return;
   }
   if (/^[0-9]$/.test(event.key)) {

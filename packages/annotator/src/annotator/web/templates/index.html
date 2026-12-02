@@ -31,13 +31,18 @@
 
       <button id="confirm-button" type="button" class="confirm-button">Aceptar y siguiente</button>
 
+      <div class="nav-controls" aria-label="Navegacion entre filas">
+        <button id="prev-button" type="button" class="nav-button" disabled>&larr; Anterior</button>
+        <button id="next-button" type="button" class="nav-button" disabled>Siguiente &rarr;</button>
+      </div>
+
       <div id="saved-at" class="saved-at"></div>
 
       <div class="instructions">
         <p id="instructions-digits"><kbd>0</kbd>-<kbd>9</kbd> elige/alterna una opcion en el grupo activo (sin guardar todavia)</p>
         <p id="instructions-tab" hidden><kbd>Tab</kbd> cambia cual grupo de opciones esta activo (resaltado arriba)</p>
         <p><kbd>Enter</kbd> o el boton "Aceptar y siguiente" confirma todo lo pendiente y pasa a la siguiente fila sin completar</p>
-        <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> navega entre filas (pide confirmacion si hay cambios sin guardar)</p>
+        <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> o los botones "Anterior" / "Siguiente" navegan entre filas (pide confirmacion si hay cambios sin guardar)</p>
       </div>
 
       {% if is_admin %}
