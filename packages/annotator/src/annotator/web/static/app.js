@@ -11,6 +11,7 @@ let pendingValues = {};          // {columnName: pendingValue}, seeded from curr
 let touchedColumns = new Set();  // columns actually edited since the last load/save -- decides what's POSTed
 let selectableColumns = [];      // outputColumns filtered to single_select | multi_select, for Tab cycling
 let activeSelectableIndex = 0;   // index into selectableColumns; the "active" one for 0-9
+let focusedMultiIndex = -1;      // focused chip index inside active multi_select for ArrowUp/ArrowDown + Space
 let panelImageElements = {};     // {displayColumnName: <img>} populated by renderRow, reused by bbox overlays
 let bboxState = {};              // {outputColumnName: {canvas, ctx, wrap, col, shapes, selectedId, dragging, dragStart, dragCurrent, pickerEl}}
 
@@ -33,6 +34,26 @@ function isRowComplete(row) {
   return outputColumns.every((c) => isColumnAnswered(c, row));
 }
 
+function isColumnSelected(col) {
+  const val = pendingValues[col.name];
+  if (col.kind === "multi_select" || col.kind === "bbox") {
+    return Array.isArray(val) && val.length > 0;
+  }
+  return val !== null && val !== undefined && val !== "";
+}
+
+function findNextUnselectedSelectableIndex() {
+  const n = selectableColumns.length;
+  if (n === 0) return -1;
+  for (let offset = 1; offset <= n; offset++) {
+    const idx = (activeSelectableIndex + offset) % n;
+    if (!isColumnSelected(selectableColumns[idx])) {
+      return idx;
+    }
+  }
+  return -1;
+}
+
 function computeSelectableColumns() {
   selectableColumns = outputColumns.filter(
     (c) => c.kind === "single_select" || c.kind === "multi_select" || c.kind === "int_range" || c.kind === "float_range"
@@ -50,6 +71,7 @@ function setActiveIndex(newIndex) {
   if (selectableColumns.length === 0) return;
   const n = selectableColumns.length;
   activeSelectableIndex = ((newIndex % n) + n) % n;
+  focusedMultiIndex = -1;
   renderOutputControls();
   const activeBlock = document.querySelector(".output-block--active");
   if (activeBlock && typeof activeBlock.scrollIntoView === "function") {
@@ -267,13 +289,15 @@ function updateControlHighlight() {
     } else if (col.kind === "multi_select") {
       const savedSet = new Set(Array.isArray(savedValue) ? savedValue : []);
       const pendingSet = new Set(Array.isArray(pendingValue) ? pendingValue : []);
-      block.querySelectorAll(".output-chip").forEach((chip) => {
+      const isActiveBlock = activeColumn() === col;
+      block.querySelectorAll(".output-chip").forEach((chip, i) => {
         const value = chip.dataset.value;
         const inSaved = savedSet.has(value);
         const inPending = pendingSet.has(value);
         chip.classList.toggle("saved", inSaved && inPending);
         chip.classList.toggle("pending-add", inPending && !inSaved);
         chip.classList.toggle("pending-remove", inSaved && !inPending);
+        chip.classList.toggle("output-chip--focused", isActiveBlock && focusedMultiIndex === i);
       });
     } else {
       block.classList.toggle("output-block--unanswered", !answered && (pendingValue === null || pendingValue === undefined));
@@ -687,6 +711,7 @@ async function loadRow(index) {
   currentRow = await res.json();
   currentIndex = index;
   activeSelectableIndex = 0;
+  focusedMultiIndex = -1;
   seedPendingValues();
   renderRow();
   resetRowViewportAndFocus();
@@ -702,6 +727,7 @@ async function loadState() {
   outputColumns = data.output_columns || [];
   perColumnLabeledCount = data.per_column_labeled_count || {};
   activeSelectableIndex = 0;
+  focusedMultiIndex = -1;
   computeSelectableColumns();
 
   document.getElementById("instructions-digits").hidden = selectableColumns.length === 0;
@@ -767,6 +793,107 @@ document.getElementById("next-button").addEventListener("click", (event) => {
   navigateRow(1);
 });
 
+function defaultRangeStep(col) {
+  if (col.step !== null && col.step !== undefined && col.step > 0) return col.step;
+  if (col.kind === "int_range") return 1;
+  const span = Math.abs(col.max - col.min);
+  if (span <= 1) return 0.05;
+  if (span <= 10) return 0.1;
+  return 1;
+}
+
+function stepRangeColumn(col, direction) {
+  if (col.min === null || col.min === undefined || col.max === null || col.max === undefined) return;
+  const step = defaultRangeStep(col);
+  const current = pendingValues[col.name];
+  let next;
+  if (current === null || current === undefined || current === "" || Number.isNaN(Number(current))) {
+    next = direction > 0 ? col.min : col.max;
+  } else {
+    next = Number(current) + direction * step;
+  }
+  if (col.kind === "int_range") {
+    next = Math.round(next);
+  } else {
+    const stepStr = String(step);
+    const decimals = stepStr.includes(".") ? stepStr.split(".")[1].length : 0;
+    next = Number(next.toFixed(Math.max(decimals, 4)));
+  }
+  next = Math.min(col.max, Math.max(col.min, next));
+  pendingValues[col.name] = next;
+  touchedColumns.add(col.name);
+  const block = document.querySelector(`.output-block[data-column="${col.name}"]`);
+  if (block) {
+    const numInput = block.querySelector(".range-number");
+    const sliderInput = block.querySelector(".range-slider");
+    if (numInput) numInput.value = next;
+    if (sliderInput) sliderInput.value = next;
+  }
+  updateControlHighlight();
+}
+
+function handleVerticalArrow(delta) {
+  const col = activeColumn();
+  if (!col) return false;
+
+  if (col.kind === "single_select") {
+    if (!col.choices || col.choices.length === 0) return false;
+    const n = col.choices.length;
+    const curIdx = col.choices.indexOf(pendingValues[col.name]);
+    const nextIdx = curIdx < 0 ? (delta > 0 ? 0 : n - 1) : ((curIdx + delta + n) % n);
+    pendingValues[col.name] = col.choices[nextIdx];
+    touchedColumns.add(col.name);
+    updateControlHighlight();
+    const activeBlock = document.querySelector(".output-block--active");
+    const buttons = activeBlock ? activeBlock.querySelectorAll(".label-button") : [];
+    if (buttons[nextIdx] && typeof buttons[nextIdx].scrollIntoView === "function") {
+      buttons[nextIdx].scrollIntoView({ block: "nearest" });
+    }
+    return true;
+  }
+
+  if (col.kind === "multi_select") {
+    if (!col.choices || col.choices.length === 0) return false;
+    const n = col.choices.length;
+    if (focusedMultiIndex < 0 || focusedMultiIndex >= n) {
+      focusedMultiIndex = delta > 0 ? 0 : n - 1;
+    } else {
+      focusedMultiIndex = (focusedMultiIndex + delta + n) % n;
+    }
+    updateControlHighlight();
+    const focusedChip = document.querySelector(".output-block--active .output-chip--focused");
+    if (focusedChip && typeof focusedChip.scrollIntoView === "function") {
+      focusedChip.scrollIntoView({ block: "nearest" });
+    }
+    return true;
+  }
+
+  if (col.kind === "int_range" || col.kind === "float_range") {
+    stepRangeColumn(col, -delta);
+    return true;
+  }
+
+  return false;
+}
+
+function handleEnterKey() {
+  const nextUnselected = findNextUnselectedSelectableIndex();
+  if (nextUnselected !== -1) {
+    const stayedOnSame = nextUnselected === activeSelectableIndex;
+    setActiveIndex(nextUnselected);
+    if (stayedOnSame) {
+      const activeBlock = document.querySelector(".output-block--active");
+      if (activeBlock) {
+        activeBlock.classList.remove("output-block--attention");
+        void activeBlock.offsetWidth;
+        activeBlock.classList.add("output-block--attention");
+      }
+    }
+    return;
+  }
+  confirmAndAdvance();
+}
+
 // El Enter sobre un <button> enfocado dispara ademas un "click" nativo del
 // navegador: en Chrome ese click ocurre en el keydown (por eso alcanza con
 // preventDefault aqui), pero en Firefox ocurre en el keyup, que es un evento
@@ -776,7 +903,7 @@ document.getElementById("next-button").addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
-    confirmAndAdvance();
+    handleEnterKey();
     return;
   }
   if (event.key === "Escape") {
@@ -807,6 +934,27 @@ document.addEventListener("keydown", (event) => {
     navigateRow(event.key === "ArrowLeft" ? -1 : 1);
     return;
   }
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    if (event.target && event.target.tagName === "TEXTAREA") return;
+    if (event.target && event.target.tagName === "INPUT" && !event.target.closest(".output-block--active")) {
+      return;
+    }
+    if (handleVerticalArrow(event.key === "ArrowDown" ? 1 : -1)) {
+      event.preventDefault();
+    }
+    return;
+  }
+  if (event.key === " ") {
+    if (event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) {
+      return;
+    }
+    const col = activeColumn();
+    if (col && col.kind === "multi_select" && focusedMultiIndex >= 0 && col.choices && focusedMultiIndex < col.choices.length) {
+      event.preventDefault();
+      toggleMultiChoice(col, col.choices[focusedMultiIndex]);
+    }
+    return;
+  }
   if (/^[0-9]$/.test(event.key)) {
     if (event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) {
       return;
@@ -819,6 +967,7 @@ document.addEventListener("keydown", (event) => {
       event.preventDefault();
       const choice = col.choices[digit];
       if (col.kind === "multi_select") {
+        focusedMultiIndex = digit;
         toggleMultiChoice(col, choice);
         return;
       }
