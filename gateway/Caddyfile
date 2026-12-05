@@ -1,0 +1,46 @@
+# ==============================================================================
+# Portero (Caddy) frente a los servidores internos.
+#
+#   internet --https--> ngrok --http--> Caddy :8080 --> servidor interno
+#
+# Mapa de puertos (este archivo es la fuente de verdad: si cambias un puerto
+# aquí, cámbialo también en el comando que arranca ese servidor):
+#
+#   puerto  ruta pública   servicio                         arranque
+#   ------  -------------  -------------------------------  ----------------------------------------------
+#   8080    /              Caddy (destino de ngrok)          gateway/run-gateway.sh
+#   2019    -              API de administración de Caddy    (solo localhost)
+#   8000    /anotador/     annotator-serve (Hiram/MLSI)      run-server.sh -l --root-path /anotador
+#
+# Para agregar un servidor: elige un puerto libre, agrégalo a la tabla y copia
+# un bloque `handle_path`. `handle_path` QUITA el prefijo antes de pasar la
+# petición, así que la app interna debe saber bajo qué prefijo vive para
+# generar sus URLs (en el anotador: --root-path). Una app que no lo soporte
+# puede ir con `handle` (sin quitar el prefijo) si sus rutas ya lo incluyen.
+# ==============================================================================
+{
+	admin 127.0.0.1:2019
+	# ngrok entrega TLS terminado desde 127.0.0.1: confiamos en sus
+	# X-Forwarded-* para que las apps vean https y la IP real del cliente.
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+http://:8080 {
+	bind 127.0.0.1
+
+	# ---------------------------------------------------------------- anotador
+	redir /anotador /anotador/ 308
+	handle_path /anotador/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	# ------------------------------------------------------------- todo lo demás
+	handle {
+		respond "No encontrado" 404
+	}
+
+	# Sin log de acceso a propósito: registraría las URLs completas, y los
+	# links mágicos del anotador llevan el secreto en ?token=...
+}
