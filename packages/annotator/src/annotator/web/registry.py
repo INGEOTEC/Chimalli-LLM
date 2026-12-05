@@ -43,7 +43,7 @@ DATA_FILENAME = "data.csv"
 # treatment as the YAML->TOML migration -- never silently adopted.
 _LEGACY_FILE_SUFFIXES = (".config.toml", ".secrets.toml", ".config.yaml", ".secrets.yaml")
 
-VALID_THEMES = {"dark-sidebar", "light", "high-contrast", "solarized"}
+VALID_THEMES = {"dark-sidebar", "dark", "light", "high-contrast", "solarized"}
 VALID_LAYOUTS = {"stacked", "side-by-side", "sidebar-right"}
 VALID_INSTRUCTIONS_POSITIONS = {"top", "bottom", "collapsible", "dropdown"}
 DEFAULT_THEME = "dark-sidebar"

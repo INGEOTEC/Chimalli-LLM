@@ -557,7 +557,8 @@ kbd {
 
 .task-description {
   border-left: 4px solid var(--accent);
-  flex: 1 1 100%;
+  /* Hijo directo de .content (flex en columna): no debe crecer en alto. */
+  flex: 0 0 auto;
   width: 100%;
 }
 

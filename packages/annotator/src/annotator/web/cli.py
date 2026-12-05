@@ -35,7 +35,12 @@ def main() -> None:
         "--cookie-secure", action="store_true",
         help="Marks the session cookie as Secure (requires HTTPS). Only use behind a TLS reverse proxy.",
     )
+    parser.add_argument(
+        "--root-path", default="",
+        help="Path prefix when served behind a reverse proxy that strips it (e.g. /anotador)",
+    )
     args = parser.parse_args()
+    root_path = args.root_path.rstrip("/")
 
     app = create_app(args.projects_dir, cookie_secure=args.cookie_secure)
 
@@ -46,7 +51,7 @@ def main() -> None:
     if not args.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
 
-    uvicorn.run(app, host=args.host, port=args.port)
+    uvicorn.run(app, host=args.host, port=args.port, root_path=root_path)
 
 
 if __name__ == "__main__":

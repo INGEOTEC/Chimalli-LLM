@@ -202,6 +202,11 @@ uv run annotator-serve --projects-dir ./projects
 
 - `--host`, `--port`: default `127.0.0.1:8000`.
 - `--no-browser`: don't automatically open the browser on startup.
+- `--root-path PREFIX`: serve under a path prefix that a reverse proxy strips
+  (e.g. Caddy `handle_path /anotador/*` + `--root-path /anotador`). Static
+  assets, redirects and admin links are generated with the prefix, and the
+  session cookie is scoped to it, so several instances behind the same domain
+  don't clobber each other's sessions. Default: served at `/`.
 - `--cookie-secure`: marks the session cookie as `Secure` (requires HTTPS).
   **Required** if exposed behind a TLS-terminating reverse proxy -- without
   this flag, a browser that already saw HTTPS on that domain may refuse to
@@ -463,6 +468,7 @@ match, the whole project doesn't get mounted.
 Themes (`ui.theme`):
 
 - `dark-sidebar` (default): the original look, dark sidebar / light content.
+- `dark`: everything in dark tones (sidebar and content).
 - `light`: everything in light tones.
 - `high-contrast`: pure black/white + saturated accents, aimed at accessibility.
 - `solarized`: a warm/sepia palette, meant for long reading sessions.

@@ -94,7 +94,12 @@ def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI
     app.state.cookie_serializer = URLSafeTimedSerializer(signing_key.decode("ascii"))
 
     app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
-    templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+    # `root` es el prefijo bajo el que vive la app detras de un proxy
+    # (`annotator-serve --root-path /anotador`); "" si se sirve en la raiz.
+    templates = Jinja2Templates(
+        directory=PACKAGE_DIR / "templates",
+        context_processors=[lambda request: {"root": request.scope.get("root_path", "")}],
+    )
 
     @app.exception_handler(TokenRedirect)
     def handle_token_redirect(request: Request, exc: TokenRedirect):
@@ -106,6 +111,9 @@ def create_app(projects_dir: str | Path, cookie_secure: bool = False) -> FastAPI
             samesite="lax",
             secure=exc.cookie_secure,
             max_age=exc.max_age,
+            # Limitada al prefijo: dos instancias detras del mismo proxy
+            # (mismo dominio, distinto --root-path) no se pisan la sesion.
+            path=request.scope.get("root_path", "") + "/",
         )
         return response
 

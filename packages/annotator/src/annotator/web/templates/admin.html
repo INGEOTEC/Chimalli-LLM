@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <title>{{ project_name }} · Administracion</title>
-  <link rel="stylesheet" href="/static/styles.css" />
-  <link rel="stylesheet" href="/static/themes/{{ theme }}.css" />
+  <link rel="stylesheet" href="{{ root }}/static/styles.css" />
+  <link rel="stylesheet" href="{{ root }}/static/themes/{{ theme }}.css" />
   <style>
     body { padding: 24px 32px; max-width: 900px; margin: 0 auto; }
     h1 { font-size: 20px; }
@@ -29,7 +29,7 @@
   </style>
 </head>
 <body>
-  <a class="back-link" href="/{{ slug }}/">&larr; Volver al anotador</a>
+  <a class="back-link" href="{{ root }}/{{ slug }}/">&larr; Volver al anotador</a>
   <h1>{{ project_name }} · Panel de administracion</h1>
 
   <section>
@@ -61,7 +61,7 @@
         {% if p.url == slug %}
         <em>(este proyecto)</em>
         {% else %}
-        &mdash; <a href="/{{ p.url }}/admin">Panel de administración &rarr;</a> | <a href="/{{ p.url }}/">Anotador &rarr;</a>
+        &mdash; <a href="{{ root }}/{{ p.url }}/admin">Panel de administración &rarr;</a> | <a href="{{ root }}/{{ p.url }}/">Anotador &rarr;</a>
         {% endif %}
       </li>
       {% endfor %}
@@ -77,6 +77,6 @@
     {% endif %}
   </section>
 
-  <script src="/static/admin.js"></script>
+  <script src="{{ root }}/static/admin.js"></script>
 </body>
 </html>

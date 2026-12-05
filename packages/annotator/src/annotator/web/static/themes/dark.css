@@ -1,0 +1,44 @@
+/* Tema oscuro completo: sidebar y contenido en tonos oscuros (a diferencia
+   de "dark-sidebar", que deja el contenido claro). Pensado para sesiones
+   largas con poca luz. `color-scheme: dark` hace que el navegador dibuje
+   oscuros tambien los controles nativos (sliders, scrollbars, inputs). */
+:root {
+  color-scheme: dark;
+
+  --sidebar-bg: #16181c;
+  --sidebar-fg: #e6e6e6;
+  --sidebar-muted: #9aa0a6;
+  --sidebar-border: #2f3237;
+  --sidebar-field-bg: #23262b;
+  --sidebar-instructions: #b6bac0;
+
+  --content-bg: #0f1114;
+  --content-fg: #e3e5e8;
+
+  --panel-bg: #1b1e23;
+  --panel-shadow: rgba(0, 0, 0, 0.5);
+  --panel-heading: #9aa0a6;
+  --table-border: #33373d;
+
+  --accent: #4caf50;
+  --accent-hover: #43a047;
+  --accent-active: #388e3c;
+  --accent-fg: #fff;
+  --pending: #f5b400;
+  --saved-bg: #274a2c;
+  --error: #f2685f;
+  --link: #8ab4f8;
+  --csv-path: #8a8f96;
+}
+
+/* Fondos inline claros (chips, <mark>) que vienen en el HTML de los datos:
+   el texto debe seguir siendo legible sobre ellos. */
+.panel-text [style*="background-color"] {
+  color: #1a1a1a;
+}
+
+.panel-text code {
+  background: var(--sidebar-field-bg);
+  border-radius: 4px;
+  padding: 1px 4px;
+}

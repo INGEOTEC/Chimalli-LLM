@@ -256,7 +256,7 @@ choices = ["{PLACEHOLDER}_CHOICE_1", "{PLACEHOLDER}_CHOICE_2"]   # 1-10 items; m
 # shapes = ["box", "point"]       # optional, default both
 
 [ui]
-theme = "dark-sidebar"    # dark-sidebar (default) | light | high-contrast | solarized
+theme = "dark-sidebar"    # dark-sidebar (default) | dark | light | high-contrast | solarized
 layout = "stacked"        # stacked (default) | side-by-side | sidebar-right
 # sidebar_width = "360px"   # optional: "360px", "35vw" (adapts to button labels by default and is resizable)
 # instructions_position = "top"   # top (default) | bottom | collapsible
